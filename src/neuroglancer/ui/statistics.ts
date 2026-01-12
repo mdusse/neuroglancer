@@ -238,7 +238,7 @@ export class StatisticsPanel extends RefCounted {
           this.dataRequested = false;
           this.data = data;
           this.debouncedUpdateView();
-          this.requestDataTimerId = setTimeout(() => {
+          this.requestDataTimerId = (globalThis as any).setTimeout(() => {
             this.requestDataTimerId = -1;
             this.requestData();
           }, requestDataInterval);

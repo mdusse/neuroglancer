@@ -47,6 +47,7 @@ export enum AnnotationType {
   LINE,
   AXIS_ALIGNED_BOUNDING_BOX,
   ELLIPSOID,
+  SPHERE,
 }
 
 export const annotationTypes = [
@@ -54,6 +55,7 @@ export const annotationTypes = [
   AnnotationType.LINE,
   AnnotationType.AXIS_ALIGNED_BOUNDING_BOX,
   AnnotationType.ELLIPSOID,
+  AnnotationType.SPHERE,
 ];
 
 export interface AnnotationBase {
@@ -92,7 +94,14 @@ export interface Ellipsoid extends AnnotationBase {
   type: AnnotationType.ELLIPSOID;
 }
 
-export type Annotation = Line|Point|AxisAlignedBoundingBox|Ellipsoid;
+export interface Sphere extends AnnotationBase {
+  center: Float32Array;
+  radius: number;
+  type: AnnotationType.SPHERE;
+  color?: Float32Array;   // optionnel
+}
+
+export type Annotation = Line|Point|AxisAlignedBoundingBox|Ellipsoid|Sphere;
 
 export interface AnnotationTypeHandler<T extends Annotation> {
   icon: string;
@@ -213,6 +222,38 @@ typeHandlers.set(AnnotationType.ELLIPSOID, {
       const coordinateOffset = index * 2 * rank;
       coordinates.set(center, coordinateOffset);
       coordinates.set(radii, coordinateOffset + rank);
+    };
+  },
+});
+
+typeHandlers.set(AnnotationType.SPHERE, {
+  icon: '◉',
+  description: 'Sphere',
+  toJSON: (annotation: Sphere) => {
+    return {
+      center: Array.from(annotation.center),
+      radius: annotation.radius,
+      color : annotation.color ? Array.from(annotation.color) : undefined,
+    };
+  },
+  restoreState: (annotation: Sphere, obj: any, rank: number) => {
+    annotation.center = verifyObjectProperty(
+        obj, 'center', x => parseFixedLengthArray(new Float32Array(rank), x, verifyFiniteFloat));
+    annotation.radius = verifyObjectProperty(
+        obj, 'radius', verifyFiniteNonNegativeFloat);
+    if (obj.color !== undefined) {
+      annotation.color = verifyObjectProperty(
+          obj, 'color', x => parseFixedLengthArray(new Float32Array(3), x, verifyFiniteFloat));
+    }
+  },
+  serializedBytes: rank => 4 * rank + 4,
+  serializer: (buffer: ArrayBuffer, offset: number, numAnnotations: number, rank: number) => {
+    const coordinates = new Float32Array(buffer, offset, numAnnotations * (rank + 1));
+    return (annotation: Sphere, index: number) => {
+      const {center, radius} = annotation;
+      const coordinateOffset = index * (rank + 1);
+      coordinates.set(center, coordinateOffset);
+      coordinates[coordinateOffset + rank] = radius;
     };
   },
 });
@@ -456,6 +497,9 @@ export class LocalAnnotationSource extends AnnotationSource {
           annotation.center = mapVector(annotation.center);
           annotation.radii = mapVector(annotation.radii);
           break;
+        case AnnotationType.SPHERE:
+          annotation.center = mapVector(annotation.center);
+          break;
       }
     }
     this.rank_ = sourceRank;
@@ -551,7 +595,7 @@ function serializeAnnotations(allAnnotations: Annotation[][], rank: number): Ser
 }
 
 export class AnnotationSerializer {
-  annotations: [Point[], Line[], AxisAlignedBoundingBox[], Ellipsoid[]] = [[], [], [], []];
+  annotations: [Point[], Line[], AxisAlignedBoundingBox[], Ellipsoid[], Sphere[]] = [[], [], [], [], []];
   constructor(public rank: number) {}
   add(annotation: Annotation) {
     (<Annotation[]>this.annotations[annotation.type]).push(annotation);

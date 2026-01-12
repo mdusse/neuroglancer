@@ -243,7 +243,7 @@ export abstract class RenderedDataPanel extends RenderedPanel {
   }
 
   private scheduleCheckForPickRequestCompletion() {
-    this.pickTimerId = setTimeout(() => {
+    this.pickTimerId = (globalThis as any).setTimeout(() => {
       this.pickTimerId = -1;
       this.checkForPickRequestCompletion();
     }, 0);
@@ -343,7 +343,7 @@ export abstract class RenderedDataPanel extends RenderedPanel {
     if (time < nextPickRequestTime) {
       if (pendingPickRequestTimerId == -1) {
         this.pendingPickRequestTimerId =
-            setTimeout(this.pendingPickRequestTimerExpired, nextPickRequestTime - time);
+            (globalThis as any).setTimeout(this.pendingPickRequestTimerExpired, nextPickRequestTime - time);
       }
       return false;
     }

@@ -43,7 +43,7 @@ export class StatusMessage {
     }
     if (delay !== false) {
       this.setVisible(false);
-      this.timer = setTimeout(this.setVisible.bind(this, true), delay);
+      this.timer = (globalThis as any).setTimeout(this.setVisible.bind(this, true), delay);
     } else {
       this.timer = null;
     }
