@@ -48,6 +48,7 @@ export enum AnnotationType {
   AXIS_ALIGNED_BOUNDING_BOX,
   ELLIPSOID,
   SPHERE,
+  LINE_OF_SPHERES,
 }
 
 export const annotationTypes = [
@@ -56,6 +57,7 @@ export const annotationTypes = [
   AnnotationType.AXIS_ALIGNED_BOUNDING_BOX,
   AnnotationType.ELLIPSOID,
   AnnotationType.SPHERE,
+  AnnotationType.LINE_OF_SPHERES,
 ];
 
 export interface AnnotationBase {
@@ -101,7 +103,16 @@ export interface Sphere extends AnnotationBase {
   color?: Float32Array;   // optionnel
 }
 
-export type Annotation = Line|Point|AxisAlignedBoundingBox|Ellipsoid|Sphere;
+export interface LineOfSpheres extends AnnotationBase {
+  pointA: Float32Array;
+  pointB: Float32Array;
+  radius: number;
+  spacing: number;
+  type: AnnotationType.LINE_OF_SPHERES;
+  color?: Float32Array;   // optionnel
+}
+
+export type Annotation = Line|Point|AxisAlignedBoundingBox|Ellipsoid|Sphere|LineOfSpheres;
 
 export interface AnnotationTypeHandler<T extends Annotation> {
   icon: string;
@@ -250,10 +261,54 @@ typeHandlers.set(AnnotationType.SPHERE, {
   serializer: (buffer: ArrayBuffer, offset: number, numAnnotations: number, rank: number) => {
     const coordinates = new Float32Array(buffer, offset, numAnnotations * (rank + 1));
     return (annotation: Sphere, index: number) => {
-      const {center, radius} = annotation;
+      const {center, radius, color} = annotation;
       const coordinateOffset = index * (rank + 1);
       coordinates.set(center, coordinateOffset);
       coordinates[coordinateOffset + rank] = radius;
+      if (color !== undefined) {  
+        coordinates.set(color, coordinateOffset + rank + 1);
+      }
+    };
+  },
+});
+
+typeHandlers.set(AnnotationType.LINE_OF_SPHERES, {
+  icon: '◉◉◉',
+  description: 'Line of Spheres',
+  toJSON: (annotation: LineOfSpheres) => {
+    return {
+      pointA: Array.from(annotation.pointA),
+      pointB: Array.from(annotation.pointB),
+      radius: annotation.radius,
+    };
+  },
+  restoreState: (annotation: LineOfSpheres, obj: any, rank: number) => {
+    annotation.pointA = verifyObjectProperty(
+        obj, 'pointA', x => parseFixedLengthArray(new Float32Array(rank), x, verifyFiniteFloat));
+    annotation.pointB = verifyObjectProperty(
+        obj, 'pointB', x => parseFixedLengthArray(new Float32Array(rank), x, verifyFiniteFloat));
+    annotation.radius = verifyObjectProperty(
+        obj, 'radius', verifyFiniteNonNegativeFloat);
+    annotation.spacing = verifyObjectProperty(
+        obj,'spacing',verifyFiniteNonNegativeFloat);
+    if (obj.color !== undefined) {
+      annotation.color = verifyObjectProperty(
+          obj, 'color', x => parseFixedLengthArray(new Float32Array(3), x, verifyFiniteFloat));
+    }
+  },
+  serializedBytes: rank => (2 * rank + 5) * 4,
+  serializer: (buffer: ArrayBuffer, offset: number, numAnnotations: number, rank: number) => {
+    const coordinates = new Float32Array(buffer, offset, numAnnotations * (2 * rank + 5));
+    return (annotation: LineOfSpheres, index: number) => {
+      const {pointA, pointB, radius, spacing, color} = annotation;
+      const coordinateOffset = index * (2 * rank + 5);
+      coordinates.set(pointA, coordinateOffset);
+      coordinates.set(pointB, coordinateOffset + rank);
+      coordinates[coordinateOffset + 2 * rank] = radius;
+      coordinates[coordinateOffset + 2 * rank + 1] = spacing;
+      if (color !== undefined) {
+        coordinates.set(color, coordinateOffset + 2 * rank + 2);
+      }
     };
   },
 });
@@ -500,6 +555,10 @@ export class LocalAnnotationSource extends AnnotationSource {
         case AnnotationType.SPHERE:
           annotation.center = mapVector(annotation.center);
           break;
+        case AnnotationType.LINE_OF_SPHERES:
+          annotation.pointA = mapVector(annotation.pointA);
+          annotation.pointB = mapVector(annotation.pointB);
+          break;
       }
     }
     this.rank_ = sourceRank;
@@ -595,7 +654,7 @@ function serializeAnnotations(allAnnotations: Annotation[][], rank: number): Ser
 }
 
 export class AnnotationSerializer {
-  annotations: [Point[], Line[], AxisAlignedBoundingBox[], Ellipsoid[], Sphere[]] = [[], [], [], [], []];
+  annotations: [Point[], Line[], AxisAlignedBoundingBox[], Ellipsoid[], Sphere[], LineOfSpheres[]] = [[], [], [], [], [], []];
   constructor(public rank: number) {}
   add(annotation: Annotation) {
     (<Annotation[]>this.annotations[annotation.type]).push(annotation);

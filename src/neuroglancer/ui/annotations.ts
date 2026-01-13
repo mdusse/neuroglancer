@@ -21,7 +21,7 @@
 import './annotations.css';
 
 import debounce from 'lodash/debounce';
-import {Annotation, AnnotationReference, AnnotationSource, AnnotationType, AxisAlignedBoundingBox, Ellipsoid, getAnnotationTypeHandler, Line} from 'neuroglancer/annotation';
+import {Annotation, AnnotationReference, AnnotationSource, AnnotationType, AxisAlignedBoundingBox, Ellipsoid, getAnnotationTypeHandler, Line, Sphere, LineOfSpheres} from 'neuroglancer/annotation';
 import {AnnotationDisplayState} from 'neuroglancer/annotation/annotation_layer_state';
 import {AnnotationLayer, AnnotationLayerState, PerspectiveViewAnnotationLayer, SliceViewAnnotationLayer} from 'neuroglancer/annotation/frontend';
 import {DataFetchSliceViewRenderLayer, MultiscaleAnnotationSource} from 'neuroglancer/annotation/frontend_source';
@@ -422,6 +422,15 @@ export function getPositionSummary(
           layerRadii, chunkTransform.chunkToLayerTransform, rank + 1, annotation.radii, rank);
       element.appendChild(document.createTextNode('±' + formatIntegerBounds(layerRadii)));
       break;
+    case AnnotationType.SPHERE:
+      element.appendChild(makePointLinkWithTransform(annotation.center));
+      element.appendChild(document.createTextNode('±' + annotation.radius.toFixed(1)));
+      break;
+    case AnnotationType.LINE_OF_SPHERES:
+      element.appendChild(makePointLinkWithTransform(annotation.pointA));
+      element.appendChild(document.createTextNode('–'));
+      element.appendChild(makePointLinkWithTransform(annotation.pointB));
+      break;
   }
 }
 
@@ -437,6 +446,13 @@ function getCenterPosition(center: Float32Array, annotation: Annotation) {
       break;
     case AnnotationType.ELLIPSOID:
       center.set(annotation.center);
+      break;
+    case AnnotationType.SPHERE:
+      center.set(annotation.center);
+      break;
+    case AnnotationType.LINE_OF_SPHERES:
+      vector.add(center, annotation.pointA, annotation.pointB);
+      vector.scale(center, center, 0.5);
       break;
   }
 }
@@ -621,6 +637,25 @@ export class AnnotationLayerView extends Tab {
       },
     });
     mutableControls.appendChild(ellipsoidButton);
+
+    const sphereButton = makeIcon({
+      text: getAnnotationTypeHandler(AnnotationType.SPHERE).icon,
+      title: 'Annotate sphere',
+      onClick: () => {
+        this.layer.tool.value = new PlaceSphereTool(this.layer, {});
+      },
+    });
+    mutableControls.appendChild(sphereButton);
+
+    const lineOfSpheresButton = makeIcon({
+      text: getAnnotationTypeHandler(AnnotationType.LINE_OF_SPHERES).icon,
+      title: 'Annotate line of spheres',
+      onClick: () => {
+        this.layer.tool.value = new PlaceLineOfSpheresTool(this.layer, {});
+      },
+    });
+    mutableControls.appendChild(lineOfSpheresButton);
+   
     toolbox.appendChild(mutableControls);
     this.element.appendChild(toolbox);
 
@@ -935,6 +970,13 @@ export class AnnotationLayerView extends Tab {
         addPositionRow(annotation.center);
         addPositionRow(annotation.radii, /*isVector=*/ true);
         break;
+      case AnnotationType.SPHERE:
+        addPositionRow(annotation.center);
+        break;
+      case AnnotationType.LINE_OF_SPHERES:
+        addPositionRow(annotation.pointA);
+        addPositionRow(annotation.pointB);
+        break;
     }
 
     if (annotation.description) {
@@ -1222,6 +1264,8 @@ const ANNOTATE_POINT_TOOL_ID = 'annotatePoint';
 const ANNOTATE_LINE_TOOL_ID = 'annotateLine';
 const ANNOTATE_BOUNDING_BOX_TOOL_ID = 'annotateBoundingBox';
 const ANNOTATE_ELLIPSOID_TOOL_ID = 'annotateSphere';
+const ANNOTATE_SPHERE_TOOL_ID = 'annotateSphere';
+const ANNOTATE_LINE_OF_SPHERES_TOOL_ID = 'annotateLineOfSpheres';
 
 export class PlacePointTool extends PlaceAnnotationTool {
   constructor(layer: UserLayerWithAnnotations, options: any) {
@@ -1459,6 +1503,87 @@ class PlaceEllipsoidTool extends TwoStepAnnotationTool {
   }
 }
 
+class PlaceSphereTool extends TwoStepAnnotationTool {
+  getInitialAnnotation(mouseState: MouseSelectionState, annotationLayer: AnnotationLayerState):
+      Annotation {
+    const point = getMousePositionInAnnotationCoordinates(mouseState, annotationLayer);
+
+    return <Sphere>{
+      type: AnnotationType.SPHERE,
+      id: '',
+      description: '',
+      segments: getSelectedAssocatedSegment(annotationLayer),
+      center: point,
+      radius: 0,
+    };
+  }
+
+  getUpdatedAnnotation(
+      oldAnnotation: Sphere, mouseState: MouseSelectionState,
+      annotationLayer: AnnotationLayerState) {
+    const radii = getMousePositionInAnnotationCoordinates(mouseState, annotationLayer);
+    if (radii === undefined) return oldAnnotation;
+    const center = oldAnnotation.center;
+    const rank = center.length;
+    let maxRadius = 0;
+    for (let i = 0; i < rank; ++i) {
+      maxRadius = Math.max(maxRadius, Math.abs(center[i] - radii[i]));
+    }
+    return <Sphere>{
+      ...oldAnnotation,
+      radius: maxRadius,
+    };
+  }
+  get description() {
+    return `annotate sphere`;
+  }
+
+  toJSON() {
+    return ANNOTATE_SPHERE_TOOL_ID;
+  }
+}
+
+class PlaceLineOfSpheresTool extends TwoStepAnnotationTool {
+  getInitialAnnotation(mouseState: MouseSelectionState, annotationLayer: AnnotationLayerState):
+      Annotation {
+    const point = getMousePositionInAnnotationCoordinates(mouseState, annotationLayer);
+
+    return <LineOfSpheres>{
+      type: AnnotationType.LINE_OF_SPHERES,
+      id: '',
+      description: '',
+      segments: getSelectedAssocatedSegment(annotationLayer),
+      pointA: point,
+      pointB: point,
+      radius: 0,
+    };
+  }
+
+  getUpdatedAnnotation(
+      oldAnnotation: LineOfSpheres, mouseState: MouseSelectionState,
+      annotationLayer: AnnotationLayerState) {
+    const radii = getMousePositionInAnnotationCoordinates(mouseState, annotationLayer);
+    if (radii === undefined) return oldAnnotation;
+    const center = oldAnnotation.pointA;
+    const rank = center.length;
+    let maxRadius = 0;
+    for (let i = 0; i < rank; ++i) {
+      maxRadius = Math.max(maxRadius, Math.abs(center[i] - radii[i]));
+    }
+    return <LineOfSpheres>{
+      ...oldAnnotation,
+      radius: maxRadius,
+    };
+  }
+  get description() {
+    return `annotate line of spheres`;
+  }
+
+  toJSON() {
+    return ANNOTATE_LINE_OF_SPHERES_TOOL_ID;
+  }
+}
+
 registerTool(
     ANNOTATE_POINT_TOOL_ID,
     (layer, options) => new PlacePointTool(<UserLayerWithAnnotations>layer, options));
@@ -1471,6 +1596,12 @@ registerTool(
 registerTool(
     ANNOTATE_ELLIPSOID_TOOL_ID,
     (layer, options) => new PlaceEllipsoidTool(<UserLayerWithAnnotations>layer, options));
+registerTool(
+    ANNOTATE_SPHERE_TOOL_ID,
+    (layer, options) => new PlaceSphereTool(<UserLayerWithAnnotations>layer, options));
+registerTool(
+    ANNOTATE_LINE_OF_SPHERES_TOOL_ID,
+    (layer, options) => new PlaceLineOfSpheresTool(<UserLayerWithAnnotations>layer, options)); 
 
 export interface UserLayerWithAnnotations extends UserLayer {
   selectedAnnotation: SelectedAnnotationState;
