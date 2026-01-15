@@ -18,6 +18,9 @@ import 'neuroglancer/annotation/bounding_box';
 import 'neuroglancer/annotation/line';
 import 'neuroglancer/annotation/point';
 import 'neuroglancer/annotation/ellipsoid';
+import 'neuroglancer/annotation/sphere';
+import 'neuroglancer/annotation/line_of_spheres';
+import 'neuroglancer/annotation/polyLines';
 
 import {AnnotationBase, AnnotationSource, annotationTypes, getAnnotationTypeHandler} from 'neuroglancer/annotation';
 import {AnnotationLayerState} from 'neuroglancer/annotation/annotation_layer_state';

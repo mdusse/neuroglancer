@@ -49,6 +49,7 @@ export enum AnnotationType {
   ELLIPSOID,
   SPHERE,
   LINE_OF_SPHERES,
+  POLYLINE,
 }
 
 export const annotationTypes = [
@@ -58,6 +59,7 @@ export const annotationTypes = [
   AnnotationType.ELLIPSOID,
   AnnotationType.SPHERE,
   AnnotationType.LINE_OF_SPHERES,
+  AnnotationType.POLYLINE,
 ];
 
 export interface AnnotationBase {
@@ -112,7 +114,16 @@ export interface LineOfSpheres extends AnnotationBase {
   color?: Float32Array;   // optionnel
 }
 
-export type Annotation = Line|Point|AxisAlignedBoundingBox|Ellipsoid|Sphere|LineOfSpheres;
+export interface Polyline extends AnnotationBase {
+  points: Float32Array[];
+  type: AnnotationType.POLYLINE;
+  mode: 'line'|'spheres';
+  radius?: number;  // optional
+  spacing?: number;  // optional
+  color?: Float32Array;   // optionnel
+}
+
+export type Annotation = Line|Point|AxisAlignedBoundingBox|Ellipsoid|Sphere|LineOfSpheres|Polyline;
 
 export interface AnnotationTypeHandler<T extends Annotation> {
   icon: string;
@@ -324,6 +335,74 @@ function annotationToJson(annotation: Annotation, rank: number) {
   }
   return result;
 }
+
+typeHandlers.set(AnnotationType.POLYLINE, {
+  icon: 'ꕹꕹꕹ',
+  description: 'Polyline',
+  toJSON: (annotation: Polyline) => {
+    return {
+      points: annotation.points.map(point => Array.from(point)),
+      mode: annotation.mode,
+      radius: annotation.radius,
+      spacing: annotation.spacing,
+      color : annotation.color ? Array.from(annotation.color) : undefined,
+    };
+  },
+  restoreState: (annotation: Polyline, obj: any, rank: number) => {
+    annotation.points = verifyObjectProperty(
+        obj, 'points', x => {
+          if (!Array.isArray(x)) {
+            throw new Error('Expected array for points');
+          }
+          return x.map((point: any) =>
+              parseFixedLengthArray(new Float32Array(rank), point, verifyFiniteFloat));
+        });
+    annotation.mode = verifyObjectProperty(
+        obj, 'mode', x => {
+          if (x !== 'line' && x !== 'spheres') {
+            throw new Error('Expected mode to be "line" or "spheres"');
+          }
+          return x;
+        });
+    if (obj.radius !== undefined) {
+      annotation.radius = verifyObjectProperty(
+          obj, 'radius', verifyFiniteNonNegativeFloat);
+    }
+    if (obj.spacing !== undefined) {
+      annotation.spacing = verifyObjectProperty(
+          obj,'spacing',verifyFiniteNonNegativeFloat);
+    }
+    if (obj.color !== undefined) {
+      annotation.color = verifyObjectProperty(
+          obj, 'color', x => parseFixedLengthArray(new Float32Array(3), x, verifyFiniteFloat));
+    }
+  },
+  serializedBytes: rank => rank * 4 * 100,
+
+  serializer: (buffer: ArrayBuffer, offset: number, numAnnotations: number, rank: number) => {
+    const coordinates = new Float32Array(buffer, offset, numAnnotations * rank * 100);
+    let bufferOffset = 0;
+
+    return (annotation: Polyline, index: number) => {
+      const {points, mode, radius, spacing, color} = annotation;
+
+      coordinates[bufferOffset++] = points.length;
+      coordinates[bufferOffset++] = (mode === 'line' ? 0 : 1);
+      coordinates[bufferOffset++] = radius !== undefined ? radius : 0;
+      coordinates[bufferOffset++] = spacing !== undefined ? spacing : 0;
+
+      for ( const point of points) {
+        coordinates.set(point, bufferOffset);
+        bufferOffset += rank;
+      }
+
+      if (color !== undefined) {
+        coordinates.set(color, bufferOffset);
+        bufferOffset += 3;
+      }
+    };
+  },
+});
 
 function restoreAnnotation(obj: any, rank: number, allowMissingId = false): Annotation {
   verifyObject(obj);
@@ -559,6 +638,9 @@ export class LocalAnnotationSource extends AnnotationSource {
           annotation.pointA = mapVector(annotation.pointA);
           annotation.pointB = mapVector(annotation.pointB);
           break;
+        case AnnotationType.POLYLINE:
+          annotation.points = annotation.points.map( point => mapVector(point));
+          break;
       }
     }
     this.rank_ = sourceRank;
@@ -654,7 +736,7 @@ function serializeAnnotations(allAnnotations: Annotation[][], rank: number): Ser
 }
 
 export class AnnotationSerializer {
-  annotations: [Point[], Line[], AxisAlignedBoundingBox[], Ellipsoid[], Sphere[], LineOfSpheres[]] = [[], [], [], [], [], []];
+  annotations: [Point[], Line[], AxisAlignedBoundingBox[], Ellipsoid[], Sphere[], LineOfSpheres[], Polyline[]] = [[], [], [], [], [], [], []];
   constructor(public rank: number) {}
   add(annotation: Annotation) {
     (<Annotation[]>this.annotations[annotation.type]).push(annotation);

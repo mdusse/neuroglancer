@@ -21,7 +21,7 @@
 import './annotations.css';
 
 import debounce from 'lodash/debounce';
-import {Annotation, AnnotationReference, AnnotationSource, AnnotationType, AxisAlignedBoundingBox, Ellipsoid, getAnnotationTypeHandler, Line, Sphere, LineOfSpheres} from 'neuroglancer/annotation';
+import {Annotation, AnnotationReference, AnnotationSource, AnnotationType, AxisAlignedBoundingBox, Ellipsoid, getAnnotationTypeHandler, Line, Sphere, LineOfSpheres, Polyline} from 'neuroglancer/annotation';
 import {AnnotationDisplayState} from 'neuroglancer/annotation/annotation_layer_state';
 import {AnnotationLayer, AnnotationLayerState, PerspectiveViewAnnotationLayer, SliceViewAnnotationLayer} from 'neuroglancer/annotation/frontend';
 import {DataFetchSliceViewRenderLayer, MultiscaleAnnotationSource} from 'neuroglancer/annotation/frontend_source';
@@ -431,6 +431,14 @@ export function getPositionSummary(
       element.appendChild(document.createTextNode('–'));
       element.appendChild(makePointLinkWithTransform(annotation.pointB));
       break;
+    case AnnotationType.POLYLINE:
+      element.appendChild(makePointLinkWithTransform(annotation.points[0]));
+      element.appendChild(document.createTextNode('–'));
+      element.appendChild(makePointLinkWithTransform(annotation.points[annotation.points.length - 1]));
+      if (annotation.mode === 'spheres' && annotation.radius !== undefined) {
+        element.appendChild(document.createTextNode(' ±' + annotation.radius.toFixed(1)));
+      }
+      break;
   }
 }
 
@@ -453,6 +461,13 @@ function getCenterPosition(center: Float32Array, annotation: Annotation) {
     case AnnotationType.LINE_OF_SPHERES:
       vector.add(center, annotation.pointA, annotation.pointB);
       vector.scale(center, center, 0.5);
+      break;
+    case AnnotationType.POLYLINE:
+      center.set(annotation.points[0]);
+      for (let i = 1; i < annotation.points.length; ++i) {
+        vector.add(center, center, annotation.points[i]);
+      }
+      vector.scale(center, center, 1 / annotation.points.length);
       break;
   }
 }
@@ -655,7 +670,26 @@ export class AnnotationLayerView extends Tab {
       },
     });
     mutableControls.appendChild(lineOfSpheresButton);
-   
+    
+    const polylineLineButton = makeIcon({
+      text: getAnnotationTypeHandler(AnnotationType.POLYLINE).icon,
+      title: 'Annotate polyline (lines)',
+      onClick: () => {
+        this.layer.tool.value = new PlacePolylineTool(this.layer, {mode: 'line'});
+      },
+    });
+    mutableControls.appendChild(polylineLineButton);
+
+    const polylineSpheresButton = makeIcon({
+      text: getAnnotationTypeHandler(AnnotationType.POLYLINE).icon,
+      title: 'Annotate polyline (spheres)',
+      onClick: () => {
+        this.layer.tool.value = new PlacePolylineTool(this.layer, {mode: 'spheres'});
+      },
+    });
+    mutableControls.appendChild(polylineSpheresButton);    
+
+
     toolbox.appendChild(mutableControls);
     this.element.appendChild(toolbox);
 
@@ -977,6 +1011,17 @@ export class AnnotationLayerView extends Tab {
         addPositionRow(annotation.pointA);
         addPositionRow(annotation.pointB);
         break;
+      case AnnotationType.POLYLINE:
+        addPositionRow(annotation.points[0]);
+        addPositionRow(annotation.points[annotation.points.length - 1]);
+        if (annotation.mode === 'spheres' && annotation.radius !== undefined) {
+          ++numRows;
+          const radiusElement = document.createElement('div');
+          radiusElement.className = 'neuroglancer-annotation-position';
+          radiusElement.textContent = 'Radius: ' + annotation.radius.toFixed(1);
+          element.appendChild(radiusElement);
+        }
+        break;
     }
 
     if (annotation.description) {
@@ -1095,6 +1140,31 @@ export class AnnotationDetailsTab extends Tab {
     }
 
     const handler = getAnnotationTypeHandler(annotation.type);
+
+    if (annotation.type === AnnotationType.POLYLINE) {
+      const modeRow = document.createElement('div');
+      modeRow.className = 'neuroglancer-annotation-details-row';
+      const label = document.createElement('label');
+      label.textContent = 'Mode: ';
+      const select = document.createElement('select');
+      const optLine = document.createElement('option');
+      optLine.value = 'line';
+      optLine.text = 'Lines';
+      const optSpheres = document.createElement('option');
+      optSpheres.value = 'spheres';
+      optSpheres.text = 'Spheres';
+      select.appendChild(optLine);
+      select.appendChild(optSpheres);
+      select.value = annotation.mode || 'line';
+      select.addEventListener('change', () => {
+        const newAnn: Polyline = {...annotation, mode: (select.value === 'spheres' ? 'spheres' : 'line')};
+        annotationLayer.source.update(reference, newAnn);
+        annotationLayer.source.commit(reference);
+      });
+      modeRow.appendChild(label);
+      modeRow.appendChild(select);
+      element.appendChild(modeRow);
+    }
 
     const title = document.createElement('div');
     title.className = 'neuroglancer-annotation-details-title';
@@ -1266,6 +1336,7 @@ const ANNOTATE_BOUNDING_BOX_TOOL_ID = 'annotateBoundingBox';
 const ANNOTATE_ELLIPSOID_TOOL_ID = 'annotateSphere';
 const ANNOTATE_SPHERE_TOOL_ID = 'annotateSphere';
 const ANNOTATE_LINE_OF_SPHERES_TOOL_ID = 'annotateLineOfSpheres';
+const ANNOTATE_POLYLINE_TOOL_ID = 'annotatePolyline';
 
 export class PlacePointTool extends PlaceAnnotationTool {
   constructor(layer: UserLayerWithAnnotations, options: any) {
@@ -1570,9 +1641,22 @@ class PlaceLineOfSpheresTool extends TwoStepAnnotationTool {
     for (let i = 0; i < rank; ++i) {
       maxRadius = Math.max(maxRadius, Math.abs(center[i] - radii[i]));
     }
+
+    // merge segments like PlaceLineTool
+    const segments = oldAnnotation.segments;
+    if (segments !== undefined && segments.length > 0) {
+      segments.length = 1;
+    }
+    let newSegments = getSelectedAssocatedSegment(annotationLayer);
+    if (newSegments && segments) {
+      newSegments = newSegments.filter(x => segments.findIndex(y => Uint64.equal(x, y)) === -1);
+    }
+    const mergedSegments = [...(segments || []), ...(newSegments || [])] || undefined;
+
     return <LineOfSpheres>{
       ...oldAnnotation,
       radius: maxRadius,
+      segments: mergedSegments,
     };
   }
   get description() {
@@ -1583,6 +1667,105 @@ class PlaceLineOfSpheresTool extends TwoStepAnnotationTool {
     return ANNOTATE_LINE_OF_SPHERES_TOOL_ID;
   }
 }
+class PlacePolylineTool extends Tool {
+  annotationDescription: string|undefined;
+  mode = 'line' | 'spheres';
+  private inProgress:
+      {annotationLayer: AnnotationLayerState, reference: AnnotationReference, points: Float32Array[]}|
+      undefined;
+
+  constructor(layer: UserLayerWithAnnotations, options: any) {
+    super();
+    this.annotationDescription = verifyObjectProperty(options, 'description', verifyOptionalString);
+    this.mode = (options && options.mode === 'spheres') ? 'spheres' : 'line';
+    this.group = 'annotation';
+    this.layer = layer;
+  }
+
+  get layer(): UserLayerWithAnnotations { return (this as any)._layer; }
+  set layer(v: UserLayerWithAnnotations) { (this as any)._layer = v; }
+
+  trigger(mouseState: MouseSelectionState) {
+    const annotationLayer = this.annotationLayer;
+    if (annotationLayer === undefined) return;
+
+    const pos = getMousePositionInAnnotationCoordinates(mouseState, annotationLayer);
+    if (pos === undefined) return;
+
+    if (mouseState.active) {
+      // primary click: start or add point
+      if (this.inProgress === undefined) {
+        const pts: Float32Array[] = [new Float32Array(pos), new Float32Array(pos)]; // last is movable placeholder
+        const ann: Polyline = {
+          id: '',
+          type: AnnotationType.POLYLINE,
+          description: this.annotationDescription || '',
+          segments: getSelectedAssocatedSegment(annotationLayer),
+          points: pts,
+          mode: this.mode,
+        };
+        const ref = annotationLayer.source.add(ann, /*commit=*/ false);
+        this.inProgress = {annotationLayer, reference: ref, points: pts};
+        // keep selection on new annotation
+        this.layer.selectedAnnotation.value = {
+          id: ref.id, sourceIndex: annotationLayer.sourceIndex, subsource: annotationLayer.subsourceId
+        };
+      } else {
+        // add a new fixed point before the movable placeholder
+        const {points, reference, annotationLayer: layerWhenStarted} = this.inProgress;
+        points.splice(points.length - 1, 0, new Float32Array(pos));
+        const newAnn: Polyline = {...reference.value!, points};
+        annotationLayer.source.update(reference, newAnn);
+      }
+    } else {
+      // non-primary (e.g. right click) -> finalize
+      if (this.inProgress !== undefined) {
+        this.finish();
+      }
+    }
+  }
+
+  deactivate() {
+    // if aborting while in progress, delete the temporary annotation
+    if (this.inProgress !== undefined) {
+      try {
+        this.inProgress.annotationLayer.source.delete(this.inProgress.reference);
+      } finally {
+        this.inProgress.reference.dispose();
+        this.inProgress = undefined;
+      }
+    }
+  }
+
+  // call to finalize and commit the polyline
+  finish() {
+   if (this.inProgress === undefined) return;
+    const {reference, points, annotationLayer} = this.inProgress;
+    if (points.length >= 2) {
+      points.pop();
+    }
+    const finalAnn: Polyline = {...reference.value!, points, mode: this.mode};
+    annotationLayer.source.update(reference, finalAnn);
+    annotationLayer.source.commit(reference);
+    reference.dispose();
+    this.inProgress = undefined;
+  }
+
+  get annotationLayer(): AnnotationLayerState|undefined {
+    for (const s of this.layer.annotationStates.states) {
+      if (!s.source.readonly) return s;
+    }
+    return undefined;
+  }
+
+  get description() { 
+    return 'annotate polyline'; 
+  }
+  toJSON() { 
+    return ANNOTATE_POLYLINE_TOOL_ID;
+  }
+}
+// register
 
 registerTool(
     ANNOTATE_POINT_TOOL_ID,
@@ -1602,6 +1785,9 @@ registerTool(
 registerTool(
     ANNOTATE_LINE_OF_SPHERES_TOOL_ID,
     (layer, options) => new PlaceLineOfSpheresTool(<UserLayerWithAnnotations>layer, options)); 
+registerTool(
+    ANNOTATE_POLYLINE_TOOL_ID, 
+    (layer, options) => new PlacePolylineTool(<UserLayerWithAnnotations>layer, options));
 
 export interface UserLayerWithAnnotations extends UserLayer {
   selectedAnnotation: SelectedAnnotationState;
