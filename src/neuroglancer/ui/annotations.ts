@@ -1669,7 +1669,7 @@ class PlaceLineOfSpheresTool extends TwoStepAnnotationTool {
 }
 class PlacePolylineTool extends Tool {
   annotationDescription: string|undefined;
-  mode = 'line' | 'spheres';
+  mode = 'line'|'spheres';
   private inProgress:
       {annotationLayer: AnnotationLayerState, reference: AnnotationReference, points: Float32Array[]}|
       undefined;
