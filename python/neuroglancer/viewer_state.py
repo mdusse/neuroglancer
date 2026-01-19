@@ -379,12 +379,41 @@ class EllipsoidAnnotation(AnnotationBase):
     center = wrapped_property('center', array_wrapper(np.float32, 3))
     radii = wrapped_property('radii', array_wrapper(np.float32, 3))
 
+@export
+class SphereAnnotation(AnnotationBase):
+    __slots__ = ()
+
+    def __init__(self, *args, **kwargs):
+        super(SphereAnnotation, self).__init__(*args, type='sphere', **kwargs)
+    center = wrapped_property('center', array_wrapper(np.float32, 3))
+    radius = wrapped_property('radius', np.float32)
+
+@export
+class LineOfSpheresAnnotation(AnnotationBase):
+    __slots__ = ()
+
+    def __init__(self, *args, **kwargs):
+        super(LineOfSpheresAnnotation, self).__init__(*args, type='line_of_spheres', **kwargs)
+    point_a = pointA = wrapped_property('pointA', array_wrapper(np.float32, 3))
+    point_b = pointB = wrapped_property('pointB', array_wrapper(np.float32, 3))
+    radius = wrapped_property('radius', np.float32)
+
+@export
+class PolylineAnnotation(AnnotationBase):
+    __slots__ = ()
+
+    def __init__(self, *args, **kwargs):
+        super(PolylineAnnotation, self).__init__(*args, type='polyline', **kwargs)
+    points = wrapped_property('points', typed_list(array_wrapper(np.float32, 3)))
 
 annotation_types = {
     'point': PointAnnotation,
     'line': LineAnnotation,
     'axis_aligned_bounding_box': AxisAlignedBoundingBoxAnnotation,
     'ellipsoid': EllipsoidAnnotation,
+    'sphere': SphereAnnotation,
+    'line_of_spheres': LineOfSpheresAnnotation,
+    'polyline': PolylineAnnotation,
 }
 
 

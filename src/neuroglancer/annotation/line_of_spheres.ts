@@ -12,7 +12,7 @@ import {defineVectorArrayVertexShaderInput} from 'neuroglancer/webgl/shader_lib'
 import {SphereRenderHelper} from 'neuroglancer/webgl/spheres';
 import {QuadRenderHelper} from 'neuroglancer/webgl/quad';
 import {getSquareCornersBuffer} from 'neuroglancer/webgl/square_corners_buffer';
-import {mat4, vec3} from 'neuroglancer/util/geom';
+import {mat4} from 'neuroglancer/util/geom';
 
 const tempMat4 = mat4.create();
 abstract class BaseRenderHelper extends AnnotationRenderHelper {

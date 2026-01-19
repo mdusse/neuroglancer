@@ -381,10 +381,11 @@ typeHandlers.set(AnnotationType.POLYLINE, {
 
   serializer: (buffer: ArrayBuffer, offset: number, numAnnotations: number, rank: number) => {
     const coordinates = new Float32Array(buffer, offset, numAnnotations * rank * 100);
-    let bufferOffset = 0;
 
-    return (annotation: Polyline, index: number) => {
+    return (annotation: Polyline, _index: number) => {
       const {points, mode, radius, spacing, color} = annotation;
+      const coordinateOffset = _index * rank * 100;
+      let bufferOffset = coordinateOffset;
 
       coordinates[bufferOffset++] = points.length;
       coordinates[bufferOffset++] = (mode === 'line' ? 0 : 1);

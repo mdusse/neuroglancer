@@ -1669,7 +1669,10 @@ class PlaceLineOfSpheresTool extends TwoStepAnnotationTool {
 }
 class PlacePolylineTool extends Tool {
   annotationDescription: string|undefined;
-  mode = 'line'|'spheres';
+  mode: 'line'|'spheres' = 'line';
+  group = 'annotation';
+  layer!: UserLayerWithAnnotations;
+
   private inProgress:
       {annotationLayer: AnnotationLayerState, reference: AnnotationReference, points: Float32Array[]}|
       undefined;
@@ -1681,9 +1684,6 @@ class PlacePolylineTool extends Tool {
     this.group = 'annotation';
     this.layer = layer;
   }
-
-  get layer(): UserLayerWithAnnotations { return (this as any)._layer; }
-  set layer(v: UserLayerWithAnnotations) { (this as any)._layer = v; }
 
   trigger(mouseState: MouseSelectionState) {
     const annotationLayer = this.annotationLayer;
@@ -1710,14 +1710,22 @@ class PlacePolylineTool extends Tool {
         this.layer.selectedAnnotation.value = {
           id: ref.id, sourceIndex: annotationLayer.sourceIndex, subsource: annotationLayer.subsourceId
         };
-      } else {
-        // add a new fixed point before the movable placeholder
-        const {points, reference, annotationLayer: layerWhenStarted} = this.inProgress;
+      } 
+      else {
+        const {points, reference} = this.inProgress;
         points.splice(points.length - 1, 0, new Float32Array(pos));
-        const newAnn: Polyline = {...reference.value!, points};
-        annotationLayer.source.update(reference, newAnn);
+        const currentAnn = reference.value;
+        if (currentAnn && currentAnn.type === AnnotationType.POLYLINE) {
+          const newAnn: Polyline = {
+            ...currentAnn,
+            points,
+            mode: this.mode
+          };
+          annotationLayer.source.update(reference, newAnn);
+        }
       }
-    } else {
+    } 
+    else {
       // non-primary (e.g. right click) -> finalize
       if (this.inProgress !== undefined) {
         this.finish();
@@ -1739,12 +1747,16 @@ class PlacePolylineTool extends Tool {
 
   // call to finalize and commit the polyline
   finish() {
-   if (this.inProgress === undefined) return;
+    if (this.inProgress === undefined) return;
     const {reference, points, annotationLayer} = this.inProgress;
     if (points.length >= 2) {
       points.pop();
     }
-    const finalAnn: Polyline = {...reference.value!, points, mode: this.mode};
+    const finalAnn: Polyline = {
+      ...(reference.value! as Polyline), 
+      points, 
+      mode: this.mode
+    };
     annotationLayer.source.update(reference, finalAnn);
     annotationLayer.source.commit(reference);
     reference.dispose();
@@ -1765,6 +1777,7 @@ class PlacePolylineTool extends Tool {
     return ANNOTATE_POLYLINE_TOOL_ID;
   }
 }
+
 // register
 
 registerTool(
