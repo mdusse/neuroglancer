@@ -25,6 +25,11 @@ import {parseArray, parseFixedLengthArray, verifyEnumString, verifyFiniteFloat, 
 import {getRandomHexString} from 'neuroglancer/util/random';
 import {NullarySignal, Signal} from 'neuroglancer/util/signal';
 import {Uint64} from 'neuroglancer/util/uint64';
+import {stringToColor} from 'neuroglancer/util/color';
+import {calculateSegmentDirections, calculateTortuosity, calculateSegmentTortuosity} from 'neuroglancer/util/geom';
+// import {glsl_COLORMAPS} from 'neuroglancer/webgl/colormaps';
+// import {AnnotationLayerState} from 'neuroglancer/annotation/annotation_layer_state';
+
 
 export type AnnotationId = string;
 
@@ -100,7 +105,7 @@ export interface Ellipsoid extends AnnotationBase {
 
 export interface Sphere extends AnnotationBase {
   center: Float32Array;
-  radius: number;
+  radii: Float32Array;
   type: AnnotationType.SPHERE;
   color?: Float32Array;   // optionnel
 }
@@ -121,6 +126,10 @@ export interface Polyline extends AnnotationBase {
   radius?: number;  // optional
   spacing?: number;  // optional
   color?: Float32Array;   // optionnel
+  colorMode?: 'label' | 'direction' | 'tortuosity' | 'default'; // Nouveau champ
+  segmentColors?: Float32Array[]; // Pour stocker les couleurs des segments
+  segmentDirections?: Float32Array[]; // Pour stocker les directions des segments (pré-calculé)
+  tortuosity?: number; // Pour stocker la tortuosité (pré-calculé)
 }
 
 export type Annotation = Line|Point|AxisAlignedBoundingBox|Ellipsoid|Sphere|LineOfSpheres|Polyline;
@@ -254,29 +263,35 @@ typeHandlers.set(AnnotationType.SPHERE, {
   toJSON: (annotation: Sphere) => {
     return {
       center: Array.from(annotation.center),
-      radius: annotation.radius,
+      radius: annotation.radii[0],
       color : annotation.color ? Array.from(annotation.color) : undefined,
     };
   },
   restoreState: (annotation: Sphere, obj: any, rank: number) => {
     annotation.center = verifyObjectProperty(
         obj, 'center', x => parseFixedLengthArray(new Float32Array(rank), x, verifyFiniteFloat));
-    annotation.radius = verifyObjectProperty(
+
+      const radiusValue = verifyObjectProperty(
         obj, 'radius', verifyFiniteNonNegativeFloat);
+    annotation.radii = new Float32Array(rank);
+    annotation.radii[0] = radiusValue;
+    annotation.radii[1] = radiusValue;
+    annotation.radii[2] = radiusValue;
+    
     if (obj.color !== undefined) {
       annotation.color = verifyObjectProperty(
           obj, 'color', x => parseFixedLengthArray(new Float32Array(3), x, verifyFiniteFloat));
     }
   },
-  serializedBytes: rank => 4 * rank + 4,
+  serializedBytes: rank => (rank + 1) * 4 + 12,  // center (rank) + radius (1) + color (3)
   serializer: (buffer: ArrayBuffer, offset: number, numAnnotations: number, rank: number) => {
-    const coordinates = new Float32Array(buffer, offset, numAnnotations * (rank + 1));
+    const coordinates = new Float32Array(buffer, offset, numAnnotations * (rank + 4));
     return (annotation: Sphere, index: number) => {
-      const {center, radius, color} = annotation;
-      const coordinateOffset = index * (rank + 1);
+      const {center, radii, color} = annotation;
+      const coordinateOffset = index * (rank + 4);
       coordinates.set(center, coordinateOffset);
-      coordinates[coordinateOffset + rank] = radius;
-      if (color !== undefined) {  
+      coordinates[coordinateOffset + rank] = radii[0];
+      if (color !== undefined) {
         coordinates.set(color, coordinateOffset + rank + 1);
       }
     };
@@ -300,8 +315,6 @@ typeHandlers.set(AnnotationType.LINE_OF_SPHERES, {
         obj, 'pointB', x => parseFixedLengthArray(new Float32Array(rank), x, verifyFiniteFloat));
     annotation.radius = verifyObjectProperty(
         obj, 'radius', verifyFiniteNonNegativeFloat);
-    annotation.spacing = verifyObjectProperty(
-        obj,'spacing',verifyFiniteNonNegativeFloat);
     if (obj.color !== undefined) {
       annotation.color = verifyObjectProperty(
           obj, 'color', x => parseFixedLengthArray(new Float32Array(3), x, verifyFiniteFloat));
@@ -311,12 +324,11 @@ typeHandlers.set(AnnotationType.LINE_OF_SPHERES, {
   serializer: (buffer: ArrayBuffer, offset: number, numAnnotations: number, rank: number) => {
     const coordinates = new Float32Array(buffer, offset, numAnnotations * (2 * rank + 5));
     return (annotation: LineOfSpheres, index: number) => {
-      const {pointA, pointB, radius, spacing, color} = annotation;
+      const {pointA, pointB, radius, color} = annotation;
       const coordinateOffset = index * (2 * rank + 5);
       coordinates.set(pointA, coordinateOffset);
       coordinates.set(pointB, coordinateOffset + rank);
       coordinates[coordinateOffset + 2 * rank] = radius;
-      coordinates[coordinateOffset + 2 * rank + 1] = spacing;
       if (color !== undefined) {
         coordinates.set(color, coordinateOffset + 2 * rank + 2);
       }
@@ -336,6 +348,7 @@ function annotationToJson(annotation: Annotation, rank: number) {
   return result;
 }
 
+const MAX_POLY_VERTICES = 10000;
 typeHandlers.set(AnnotationType.POLYLINE, {
   icon: 'ꕹꕹꕹ',
   description: 'Polyline',
@@ -344,8 +357,8 @@ typeHandlers.set(AnnotationType.POLYLINE, {
       points: annotation.points.map(point => Array.from(point)),
       mode: annotation.mode,
       radius: annotation.radius,
-      spacing: annotation.spacing,
       color : annotation.color ? Array.from(annotation.color) : undefined,
+      // colorMode: annotation.colorMode,
     };
   },
   restoreState: (annotation: Polyline, obj: any, rank: number) => {
@@ -368,38 +381,71 @@ typeHandlers.set(AnnotationType.POLYLINE, {
       annotation.radius = verifyObjectProperty(
           obj, 'radius', verifyFiniteNonNegativeFloat);
     }
-    if (obj.spacing !== undefined) {
-      annotation.spacing = verifyObjectProperty(
-          obj,'spacing',verifyFiniteNonNegativeFloat);
-    }
     if (obj.color !== undefined) {
       annotation.color = verifyObjectProperty(
           obj, 'color', x => parseFixedLengthArray(new Float32Array(3), x, verifyFiniteFloat));
     }
+
+    // if (obj.colorMode !== undefined) {
+    //   annotation.colorMode = verifyObjectProperty(
+    //     obj, 'colorMode', x => {
+    //       if (x !== 'label' && x !== 'direction' && x !== 'tortuosity' && x !== 'default') {
+    //         throw new Error('Expected colorMode to be "label", "direction", "tortuosity", or "default"');
+    //       }
+    //       return x;
+    //     });
+    // }
+
+    if (obj.tortuosity !== undefined) {
+      annotation.tortuosity = verifyObjectProperty(
+        obj, 'tortuosity', verifyFiniteNonNegativeFloat);
+    }
   },
-  serializedBytes: rank => rank * 4 * 100,
 
+
+  serializedBytes: rank => {
+    const bytesPerSegment = (2 * rank + 3 + 1 + 3) * 4;
+    return bytesPerSegment * MAX_POLY_VERTICES;
+  },
+  
+  // change tortuosity to get a local one adn not one for the whole polyline
   serializer: (buffer: ArrayBuffer, offset: number, numAnnotations: number, rank: number) => {
-    const coordinates = new Float32Array(buffer, offset, numAnnotations * rank * 100);
+    const STRIDE = 2 * rank + 3 + 1 + 3; // pointA + pointB + direction + tortuosity + color
+    const coordinates = new Float32Array(buffer, offset, rank * MAX_POLY_VERTICES * numAnnotations);
+    let globalIndex = 0;
+    return (annotation: Polyline) => {
+      const { points, description } = annotation;
 
-    return (annotation: Polyline, _index: number) => {
-      const {points, mode, radius, spacing, color} = annotation;
-      const coordinateOffset = _index * rank * 100;
-      let bufferOffset = coordinateOffset;
+      if (!points || points.length < 2) return;
+      // Pre-calculate segment directions and tortuosity
+      const segmentDirections = calculateSegmentDirections(points);
+      // const tortuosity = calculateTortuosity(points);
 
-      coordinates[bufferOffset++] = points.length;
-      coordinates[bufferOffset++] = (mode === 'line' ? 0 : 1);
-      coordinates[bufferOffset++] = radius !== undefined ? radius : 0;
-      coordinates[bufferOffset++] = spacing !== undefined ? spacing : 0;
+      const color = stringToColor(description || '');
+      for (let i = 0; i < points.length - 1; ++i) {
+        const p0 = points[i];
+        const p1 = points[i + 1];
+        const segmentIndex = i / (points.length - 2);
+        const direction = segmentDirections[i];
+        const segmentTortuosity = calculateSegmentTortuosity(p0, p1, points[i - 1], points[i + 2]); // Tortuosity for the current segment
+        let base = globalIndex * STRIDE;
 
-      for ( const point of points) {
-        coordinates.set(point, bufferOffset);
-        bufferOffset += rank;
-      }
+        coordinates.set(p0, base);
+        base += rank;
+        coordinates.set(p1, base);
+        base += rank;
+        // direction
+        coordinates.set(direction, base);
+        base += 3;
 
-      if (color !== undefined) {
-        coordinates.set(color, bufferOffset);
-        bufferOffset += 3;
+        // tortuosity
+        coordinates[base] = segmentTortuosity;
+        base += 1;
+        coordinates.set(color, base); 
+
+
+        coordinates[base + 6] = segmentIndex;
+        globalIndex++; // incremented for each segment
       }
     };
   },
@@ -634,6 +680,7 @@ export class LocalAnnotationSource extends AnnotationSource {
           break;
         case AnnotationType.SPHERE:
           annotation.center = mapVector(annotation.center);
+          annotation.radii = mapVector(annotation.radii);
           break;
         case AnnotationType.LINE_OF_SPHERES:
           annotation.pointA = mapVector(annotation.pointA);

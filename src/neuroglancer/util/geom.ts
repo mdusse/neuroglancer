@@ -281,3 +281,70 @@ export function scaleMat3Output(out: mat3, input: mat3, scales: TypedArray) {
   }
   return out;
 }
+
+export function calculateSegmentDirections(points: Float32Array[]): Float32Array[] {
+  const directions: Float32Array[] = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[i];
+    const p1 = points[i + 1];
+    const direction = new Float32Array(3);
+    for (let j = 0; j < 3; j++) {
+      direction[j] = p1[j] - p0[j];
+    }
+    directions.push(direction);
+  }
+  return directions;
+}
+
+export function calculateTortuosity(points: Float32Array[]): number {
+  let totalDistance = 0;
+  let straightLineDistance = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[i];
+    const p1 = points[i + 1];
+    let segmentDistance = 0;
+    for (let j = 0; j < 3; j++) {
+      const diff = p1[j] - p0[j];
+      segmentDistance += diff * diff;
+    }
+    totalDistance += Math.sqrt(segmentDistance);
+  }
+  if (points.length > 1) {
+    const firstPoint = points[0];
+    const lastPoint = points[points.length - 1];
+    for (let j = 0; j < 3; j++) {
+      const diff = lastPoint[j] - firstPoint[j];
+      straightLineDistance += diff * diff;
+    }
+    straightLineDistance = Math.sqrt(straightLineDistance);
+  }
+  return totalDistance / straightLineDistance;
+}
+
+
+export function calculateSegmentTortuosity(
+  p0: Float32Array,
+  p1: Float32Array,
+  prevPoint?: Float32Array,
+  nextPoint?: Float32Array
+): number {
+  let segmentLength = 0;
+  for (let i = 0; i < 3; i++) {
+    const diff = p1[i] - p0[i];
+    segmentLength += diff * diff;
+  }
+  segmentLength = Math.sqrt(segmentLength);
+
+  let straightLineLength = segmentLength;
+
+  if (prevPoint && nextPoint) {
+    let totalLength = 0;
+    for (let i = 0; i < 3; i++) {
+      const diff = nextPoint[i] - prevPoint[i];
+      totalLength += diff * diff;
+    }
+    straightLineLength = Math.sqrt(totalLength);
+  }
+
+  return segmentLength / straightLineLength;
+}

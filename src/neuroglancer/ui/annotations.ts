@@ -21,37 +21,37 @@
 import './annotations.css';
 
 import debounce from 'lodash/debounce';
-import {Annotation, AnnotationReference, AnnotationSource, AnnotationType, AxisAlignedBoundingBox, Ellipsoid, getAnnotationTypeHandler, Line, Sphere, LineOfSpheres, Polyline} from 'neuroglancer/annotation';
-import {AnnotationDisplayState} from 'neuroglancer/annotation/annotation_layer_state';
-import {AnnotationLayer, AnnotationLayerState, PerspectiveViewAnnotationLayer, SliceViewAnnotationLayer} from 'neuroglancer/annotation/frontend';
-import {DataFetchSliceViewRenderLayer, MultiscaleAnnotationSource} from 'neuroglancer/annotation/frontend_source';
-import {CoordinateSpace} from 'neuroglancer/coordinate_transform';
-import {MouseSelectionState, UserLayer} from 'neuroglancer/layer';
-import {LoadedDataSubsource} from 'neuroglancer/layer_data_source';
-import {ChunkTransformParameters, getChunkPositionFromCombinedGlobalLocalPositions} from 'neuroglancer/render_coordinate_transform';
-import {RenderLayerRole} from 'neuroglancer/renderlayer';
-import {SegmentationDisplayState} from 'neuroglancer/segmentation_display_state/frontend';
-import {registerNested, TrackableValueInterface} from 'neuroglancer/trackable_value';
-import {registerTool, Tool} from 'neuroglancer/ui/tool';
-import {arraysEqual, gatherUpdate} from 'neuroglancer/util/array';
-import {Borrowed, Owned, RefCounted} from 'neuroglancer/util/disposable';
-import {removeChildren, removeFromParent, updateChildren} from 'neuroglancer/util/dom';
-import {vec3} from 'neuroglancer/util/geom';
-import {verifyInt, verifyObject, verifyObjectProperty, verifyOptionalObjectProperty, verifyOptionalString, verifyString} from 'neuroglancer/util/json';
+import { Annotation, AnnotationReference, AnnotationSource, AnnotationType, AxisAlignedBoundingBox, Ellipsoid, getAnnotationTypeHandler, Line, Sphere, LineOfSpheres, Polyline } from 'neuroglancer/annotation';
+import { AnnotationDisplayState } from 'neuroglancer/annotation/annotation_layer_state';
+import { AnnotationLayer, AnnotationLayerState, PerspectiveViewAnnotationLayer, SliceViewAnnotationLayer } from 'neuroglancer/annotation/frontend';
+import { DataFetchSliceViewRenderLayer, MultiscaleAnnotationSource } from 'neuroglancer/annotation/frontend_source';
+import { CoordinateSpace } from 'neuroglancer/coordinate_transform';
+import { MouseSelectionState, UserLayer } from 'neuroglancer/layer';
+import { LoadedDataSubsource } from 'neuroglancer/layer_data_source';
+import { ChunkTransformParameters, getChunkPositionFromCombinedGlobalLocalPositions } from 'neuroglancer/render_coordinate_transform';
+import { RenderLayerRole } from 'neuroglancer/renderlayer';
+import { SegmentationDisplayState } from 'neuroglancer/segmentation_display_state/frontend';
+import { registerNested, TrackableValueInterface } from 'neuroglancer/trackable_value';
+import { registerTool, Tool } from 'neuroglancer/ui/tool';
+import { arraysEqual, gatherUpdate } from 'neuroglancer/util/array';
+import { Borrowed, Owned, RefCounted } from 'neuroglancer/util/disposable';
+import { removeChildren, removeFromParent, updateChildren } from 'neuroglancer/util/dom';
+import { calculateSegmentDirections, vec3 } from 'neuroglancer/util/geom';
+import { verifyInt, verifyObject, verifyObjectProperty, verifyOptionalObjectProperty, verifyOptionalString, verifyString } from 'neuroglancer/util/json';
 import * as matrix from 'neuroglancer/util/matrix';
-import {formatScaleWithUnitAsString} from 'neuroglancer/util/si_units';
-import {NullarySignal} from 'neuroglancer/util/signal';
-import {formatIntegerBounds, formatIntegerPoint} from 'neuroglancer/util/spatial_units';
-import {Uint64} from 'neuroglancer/util/uint64';
+import { formatScaleWithUnitAsString } from 'neuroglancer/util/si_units';
+import { NullarySignal } from 'neuroglancer/util/signal';
+import { formatIntegerBounds, formatIntegerPoint } from 'neuroglancer/util/spatial_units';
+import { Uint64 } from 'neuroglancer/util/uint64';
 import * as vector from 'neuroglancer/util/vector';
-import {WatchableVisibilityPriority} from 'neuroglancer/visibility_priority/frontend';
-import {makeCloseButton} from 'neuroglancer/widget/close_button';
-import {ColorWidget} from 'neuroglancer/widget/color';
-import {makeDeleteButton} from 'neuroglancer/widget/delete_button';
-import {makeIcon} from 'neuroglancer/widget/icon';
-import {RangeWidget} from 'neuroglancer/widget/range';
-import {Tab} from 'neuroglancer/widget/tab_view';
-import {Uint64EntryWidget} from 'neuroglancer/widget/uint64_entry_widget';
+import { WatchableVisibilityPriority } from 'neuroglancer/visibility_priority/frontend';
+import { makeCloseButton } from 'neuroglancer/widget/close_button';
+import { ColorWidget } from 'neuroglancer/widget/color';
+import { makeDeleteButton } from 'neuroglancer/widget/delete_button';
+import { makeIcon } from 'neuroglancer/widget/icon';
+import { RangeWidget } from 'neuroglancer/widget/range';
+import { Tab } from 'neuroglancer/widget/tab_view';
+import { Uint64EntryWidget } from 'neuroglancer/widget/uint64_entry_widget';
 
 interface AnnotationIdAndPart {
   id: string, sourceIndex: number;
@@ -62,19 +62,19 @@ interface AnnotationIdAndPart {
 export class AnnotationSegmentListWidget extends RefCounted {
   element = document.createElement('div');
   private addSegmentWidget = this.registerDisposer(new Uint64EntryWidget());
-  private segmentationState: SegmentationDisplayState|undefined|null;
+  private segmentationState: SegmentationDisplayState | undefined | null;
   private debouncedUpdateView = debounce(() => this.updateView(), 0);
   constructor(
-      public reference: Borrowed<AnnotationReference>,
-      public annotationLayer: AnnotationLayerState) {
+    public reference: Borrowed<AnnotationReference>,
+    public annotationLayer: AnnotationLayerState) {
     super();
     this.element.className = 'neuroglancer-annotation-segment-list';
-    const {addSegmentWidget} = this;
+    const { addSegmentWidget } = this;
     addSegmentWidget.element.style.display = 'inline-block';
     addSegmentWidget.element.title = 'Associate segments';
     this.element.appendChild(addSegmentWidget.element);
     this.registerDisposer(
-        annotationLayer.displayState.segmentationState.changed.add(this.debouncedUpdateView));
+      annotationLayer.displayState.segmentationState.changed.add(this.debouncedUpdateView));
     this.registerDisposer(() => this.unregisterSegmentationState());
     this.registerDisposer(this.addSegmentWidget.valuesEntered.add(values => {
       const annotation = this.reference.value;
@@ -83,7 +83,7 @@ export class AnnotationSegmentListWidget extends RefCounted {
       }
       const existingSegments = annotation.segments;
       const segments = [...(existingSegments || []), ...values];
-      const newAnnotation = {...annotation, segments};
+      const newAnnotation = { ...annotation, segments };
       this.annotationLayer.source.update(this.reference, newAnnotation);
       this.annotationLayer.source.commit(this.reference);
     }));
@@ -92,7 +92,7 @@ export class AnnotationSegmentListWidget extends RefCounted {
   }
 
   private unregisterSegmentationState() {
-    const {segmentationState} = this;
+    const { segmentationState } = this;
     if (segmentationState != null) {
       segmentationState.visibleSegments.changed.remove(this.debouncedUpdateView);
       segmentationState.segmentColorHash.changed.remove(this.debouncedUpdateView);
@@ -113,7 +113,7 @@ export class AnnotationSegmentListWidget extends RefCounted {
       }
     }
 
-    const {element} = this;
+    const { element } = this;
     // Remove existing segment representations.
     for (let child = this.addSegmentWidget.element.nextElementSibling; child !== null;) {
       const next = child.nextElementSibling;
@@ -140,7 +140,7 @@ export class AnnotationSegmentListWidget extends RefCounted {
       }
       const child = document.createElement('span');
       child.title =
-          'Double click to toggle segment visibility, control+click to disassociate segment from annotation.';
+        'Double click to toggle segment visibility, control+click to disassociate segment from annotation.';
       child.className = 'neuroglancer-annotation-segment-item';
       child.textContent = segment.toString();
       if (segmentationState !== undefined) {
@@ -168,7 +168,7 @@ export class AnnotationSegmentListWidget extends RefCounted {
         }
         const existingSegments = annotation.segments || [];
         const newSegments = existingSegments.filter(x => !Uint64.equal(segment, x));
-        const newAnnotation = {...annotation, segments: newSegments ? newSegments : undefined};
+        const newAnnotation = { ...annotation, segments: newSegments ? newSegments : undefined };
         this.annotationLayer.source.update(this.reference, newAnnotation);
         this.annotationLayer.source.commit(this.reference);
       });
@@ -217,12 +217,12 @@ export class MergedAnnotationStates extends RefCounted {
 }
 
 export class SelectedAnnotationState extends RefCounted implements
-    TrackableValueInterface<AnnotationIdAndPart|undefined> {
-  private value_: AnnotationIdAndPart|undefined = undefined;
+  TrackableValueInterface<AnnotationIdAndPart | undefined> {
+  private value_: AnnotationIdAndPart | undefined = undefined;
   changed = new NullarySignal();
 
-  private annotationLayer_: AnnotationLayerState|undefined = undefined;
-  private reference_: Owned<AnnotationReference>|undefined = undefined;
+  private annotationLayer_: AnnotationLayerState | undefined = undefined;
+  private reference_: Owned<AnnotationReference> | undefined = undefined;
 
   get reference() {
     return this.reference_;
@@ -233,7 +233,7 @@ export class SelectedAnnotationState extends RefCounted implements
     this.registerDisposer(annotationStates.isLoadingChanged.add(this.validate));
   }
 
-  get selectedAnnotationLayer(): AnnotationLayerState|undefined {
+  get selectedAnnotationLayer(): AnnotationLayerState | undefined {
     return this.annotationLayer_;
   }
 
@@ -247,7 +247,7 @@ export class SelectedAnnotationState extends RefCounted implements
     return this.annotationLayer_ && this.value_;
   }
 
-  set value(value: AnnotationIdAndPart|undefined) {
+  set value(value: AnnotationIdAndPart | undefined) {
     if (this.value_ === value) return;
     this.value_ = value;
     if (value === undefined) {
@@ -259,9 +259,9 @@ export class SelectedAnnotationState extends RefCounted implements
     if (reference !== undefined) {
       const annotationLayer = this.annotationLayer_!;
       if (value === undefined || reference.id !== value.id ||
-          annotationLayer.sourceIndex !== value.sourceIndex ||
-          (annotationLayer.subsourceId !== undefined &&
-           annotationLayer.subsourceId !== value.subsource)) {
+        annotationLayer.sourceIndex !== value.sourceIndex ||
+        (annotationLayer.subsourceId !== undefined &&
+          annotationLayer.subsourceId !== value.subsource)) {
         this.unbindReference();
       }
     }
@@ -294,8 +294,8 @@ export class SelectedAnnotationState extends RefCounted implements
   private validate = (() => {
     const value = this.value_;
     if (value === undefined) return;
-    const {annotationLayer_} = this;
-    const {annotationStates} = this;
+    const { annotationLayer_ } = this;
+    const { annotationStates } = this;
     if (annotationLayer_ !== undefined) {
       if (!annotationStates.states.includes(annotationLayer_)) {
         // Annotation layer containing selected annotation was removed.
@@ -314,7 +314,7 @@ export class SelectedAnnotationState extends RefCounted implements
         value.id = reference.id;
         hasChange = true;
       }
-      const {dataSource} = annotationLayer_;
+      const { dataSource } = annotationLayer_;
       if (dataSource.layer.dataSources[value.sourceIndex] !== dataSource) {
         value.sourceIndex = annotationLayer_.sourceIndex;
         hasChange = true;
@@ -323,8 +323,8 @@ export class SelectedAnnotationState extends RefCounted implements
       return;
     }
     const newAnnotationLayer = annotationStates.states.find(
-        x => x.sourceIndex === value.sourceIndex &&
-            (value.subsource === undefined || x.subsourceId === value.subsource));
+      x => x.sourceIndex === value.sourceIndex &&
+        (value.subsource === undefined || x.subsourceId === value.subsource));
     if (newAnnotationLayer === undefined) {
       if (!annotationStates.isLoading) {
         this.value_ = undefined;
@@ -345,11 +345,11 @@ export class SelectedAnnotationState extends RefCounted implements
     if (value === undefined) {
       return undefined;
     }
-    let partIndex: number|undefined = value.partIndex;
+    let partIndex: number | undefined = value.partIndex;
     if (partIndex === 0) partIndex = undefined;
-    let sourceIndex: number|undefined = value.sourceIndex;
+    let sourceIndex: number | undefined = value.sourceIndex;
     if (sourceIndex === 0) sourceIndex = undefined;
-    return {id: value.id, partIndex, source: sourceIndex, subsource: value.subsource};
+    return { id: value.id, partIndex, source: sourceIndex, subsource: value.subsource };
   }
   reset() {
     this.value = undefined;
@@ -360,7 +360,7 @@ export class SelectedAnnotationState extends RefCounted implements
       return;
     }
     if (typeof x === 'string') {
-      this.value = {'id': x, 'partIndex': 0, sourceIndex: 0};
+      this.value = { 'id': x, 'partIndex': 0, sourceIndex: 0 };
       return;
     }
     verifyObject(x);
@@ -374,15 +374,15 @@ export class SelectedAnnotationState extends RefCounted implements
 }
 
 function makePointLink(
-    chunkPosition: Float32Array, chunkTransform: ChunkTransformParameters,
-    setViewPosition?: (layerPosition: Float32Array) => void) {
+  chunkPosition: Float32Array, chunkTransform: ChunkTransformParameters,
+  setViewPosition?: (layerPosition: Float32Array) => void) {
   const layerRank = chunkTransform.layerRank;
   const layerPosition = new Float32Array(layerRank);
   const paddedChunkPosition = new Float32Array(layerRank);
   paddedChunkPosition.set(chunkPosition);
   matrix.transformPoint(
-      layerPosition, chunkTransform.chunkToLayerTransform, layerRank + 1, paddedChunkPosition,
-      layerRank);
+    layerPosition, chunkTransform.chunkToLayerTransform, layerRank + 1, paddedChunkPosition,
+    layerRank);
   const positionText = formatIntegerPoint(layerPosition);
   if (setViewPosition !== undefined) {
     const element = document.createElement('span');
@@ -399,10 +399,10 @@ function makePointLink(
 }
 
 export function getPositionSummary(
-    element: HTMLElement, annotation: Annotation, chunkTransform: ChunkTransformParameters,
-    setViewPosition?: (layerPosition: Float32Array) => void) {
+  element: HTMLElement, annotation: Annotation, chunkTransform: ChunkTransformParameters,
+  setViewPosition?: (layerPosition: Float32Array) => void) {
   const makePointLinkWithTransform = (point: Float32Array) =>
-      makePointLink(point, chunkTransform, setViewPosition);
+    makePointLink(point, chunkTransform, setViewPosition);
 
   switch (annotation.type) {
     case AnnotationType.AXIS_ALIGNED_BOUNDING_BOX:
@@ -419,12 +419,12 @@ export function getPositionSummary(
       const rank = chunkTransform.layerRank;
       const layerRadii = new Float32Array(rank);
       matrix.transformVector(
-          layerRadii, chunkTransform.chunkToLayerTransform, rank + 1, annotation.radii, rank);
+        layerRadii, chunkTransform.chunkToLayerTransform, rank + 1, annotation.radii, rank);
       element.appendChild(document.createTextNode('±' + formatIntegerBounds(layerRadii)));
       break;
     case AnnotationType.SPHERE:
       element.appendChild(makePointLinkWithTransform(annotation.center));
-      element.appendChild(document.createTextNode('±' + annotation.radius.toFixed(1)));
+      element.appendChild(document.createTextNode('±' + annotation.radii[0].toFixed(1)));
       break;
     case AnnotationType.LINE_OF_SPHERES:
       element.appendChild(makePointLinkWithTransform(annotation.pointA));
@@ -474,10 +474,10 @@ function getCenterPosition(center: Float32Array, annotation: Annotation) {
 
 
 function setLayerPosition(
-    layer: UserLayer, chunkTransform: ChunkTransformParameters, layerPosition: Float32Array) {
-  const {globalPosition} = layer.manager.root;
-  const {localPosition} = layer;
-  const {modelTransform} = chunkTransform;
+  layer: UserLayer, chunkTransform: ChunkTransformParameters, layerPosition: Float32Array) {
+  const { globalPosition } = layer.manager.root;
+  const { localPosition } = layer;
+  const { modelTransform } = chunkTransform;
   gatherUpdate(globalPosition.value, layerPosition, modelTransform.globalToRenderLayerDimensions);
   gatherUpdate(localPosition.value, layerPosition, modelTransform.localToRenderLayerDimensions);
   localPosition.changed.dispatch();
@@ -491,10 +491,10 @@ interface AnnotationLayerViewAttachedState {
 }
 
 export class AnnotationLayerView extends Tab {
-  private previousSelectedId: string|undefined = undefined;
-  private previousSelectedAnnotationLayerState: AnnotationLayerState|undefined = undefined;
-  private previousHoverId: string|undefined = undefined;
-  private previousHoverAnnotationLayerState: AnnotationLayerState|undefined = undefined;
+  private previousSelectedId: string | undefined = undefined;
+  private previousSelectedAnnotationLayerState: AnnotationLayerState | undefined = undefined;
+  private previousHoverId: string | undefined = undefined;
+  private previousHoverAnnotationLayerState: AnnotationLayerState | undefined = undefined;
 
   private listContainer = document.createElement('div');
   private updated = false;
@@ -506,13 +506,13 @@ export class AnnotationLayerView extends Tab {
   }
 
   private attachedAnnotationStates =
-      new Map<AnnotationLayerState, AnnotationLayerViewAttachedState>();
+    new Map<AnnotationLayerState, AnnotationLayerViewAttachedState>();
 
   private updateAttachedAnnotationLayerStates() {
     const states = this.annotationStates.states;
-    const {attachedAnnotationStates} = this;
+    const { attachedAnnotationStates } = this;
     const newAttachedAnnotationStates =
-        new Map<AnnotationLayerState, AnnotationLayerViewAttachedState>();
+      new Map<AnnotationLayerState, AnnotationLayerViewAttachedState>();
     for (const [state, info] of attachedAnnotationStates) {
       if (!states.includes(state)) {
         attachedAnnotationStates.delete(state);
@@ -530,17 +530,17 @@ export class AnnotationLayerView extends Tab {
       const refCounted = new RefCounted();
       if (source instanceof AnnotationSource) {
         refCounted.registerDisposer(
-            source.childAdded.add((annotation) => this.addAnnotationElement(annotation, state)));
+          source.childAdded.add((annotation) => this.addAnnotationElement(annotation, state)));
         refCounted.registerDisposer(source.childUpdated.add(
-            (annotation) => this.updateAnnotationElement(annotation, state)));
+          (annotation) => this.updateAnnotationElement(annotation, state)));
         refCounted.registerDisposer(source.childDeleted.add(
-            (annotationId) => this.deleteAnnotationElement(annotationId, state)));
+          (annotationId) => this.deleteAnnotationElement(annotationId, state)));
       }
       refCounted.registerDisposer(state.transform.changed.add(this.forceUpdateView));
       const sublistContainer = document.createElement('div');
       sublistContainer.classList.add('neuroglancer-annotation-sublist');
       newAttachedAnnotationStates.set(
-          state, {refCounted, listElements: new Map(), sublistContainer});
+        state, { refCounted, listElements: new Map(), sublistContainer });
     }
     this.attachedAnnotationStates = newAttachedAnnotationStates;
     attachedAnnotationStates.clear();
@@ -564,27 +564,27 @@ export class AnnotationLayerView extends Tab {
     const globalDimensionIndices: number[] = [];
     const localDimensionIndices: number[] = [];
     for (let globalDim = 0, globalRank = globalCoordinateSpace.rank; globalDim < globalRank;
-         ++globalDim) {
+      ++globalDim) {
       if (this.annotationStates.states.some(state => {
-            const transform = state.transform.value;
-            if (transform.error !== undefined) return false;
-            return transform.globalToRenderLayerDimensions[globalDim] !== -1;
-          })) {
+        const transform = state.transform.value;
+        if (transform.error !== undefined) return false;
+        return transform.globalToRenderLayerDimensions[globalDim] !== -1;
+      })) {
         globalDimensionIndices.push(globalDim);
       }
     }
     for (let localDim = 0, localRank = localCoordinateSpace.rank; localDim < localRank;
-         ++localDim) {
+      ++localDim) {
       if (this.annotationStates.states.some(state => {
-            const transform = state.transform.value;
-            if (transform.error !== undefined) return false;
-            return transform.localToRenderLayerDimensions[localDim] !== -1;
-          })) {
+        const transform = state.transform.value;
+        if (transform.error !== undefined) return false;
+        return transform.localToRenderLayerDimensions[localDim] !== -1;
+      })) {
         localDimensionIndices.push(localDim);
       }
     }
     if (!arraysEqual(globalDimensionIndices, this.globalDimensionIndices) ||
-        !arraysEqual(localDimensionIndices, this.localDimensionIndices)) {
+      !arraysEqual(localDimensionIndices, this.localDimensionIndices)) {
       this.localDimensionIndices = localDimensionIndices;
       this.globalDimensionIndices = globalDimensionIndices;
       ++this.curCoordinateSpaceGeneration;
@@ -592,15 +592,15 @@ export class AnnotationLayerView extends Tab {
   }
 
   constructor(
-      public layer: Borrowed<UserLayerWithAnnotations>,
-      public state: Owned<SelectedAnnotationState>, public displayState: AnnotationDisplayState) {
+    public layer: Borrowed<UserLayerWithAnnotations>,
+    public state: Owned<SelectedAnnotationState>, public displayState: AnnotationDisplayState) {
     super();
     this.element.classList.add('neuroglancer-annotation-layer-view');
     this.listContainer.classList.add('neuroglancer-annotation-list');
     this.registerDisposer(state);
     this.registerDisposer(this.visibility.changed.add(() => this.updateView()));
     this.registerDisposer(
-        state.annotationStates.changed.add(() => this.updateAttachedAnnotationLayerStates()));
+      state.annotationStates.changed.add(() => this.updateAttachedAnnotationLayerStates()));
     this.headerRow.classList.add('neuroglancer-annotation-list-header');
 
     const toolbox = document.createElement('div');
@@ -616,7 +616,7 @@ export class AnnotationLayerView extends Tab {
     const colorPicker = this.registerDisposer(new ColorWidget(this.displayState.color));
     colorPicker.element.title = 'Change annotation display color';
     toolbox.appendChild(colorPicker.element);
-    const {mutableControls} = this;
+    const { mutableControls } = this;
     const pointButton = makeIcon({
       text: getAnnotationTypeHandler(AnnotationType.POINT).icon,
       title: 'Annotate point',
@@ -670,12 +670,12 @@ export class AnnotationLayerView extends Tab {
       },
     });
     mutableControls.appendChild(lineOfSpheresButton);
-    
+
     const polylineLineButton = makeIcon({
       text: getAnnotationTypeHandler(AnnotationType.POLYLINE).icon,
       title: 'Annotate polyline (lines)',
       onClick: () => {
-        this.layer.tool.value = new PlacePolylineTool(this.layer, {mode: 'line'});
+        this.layer.tool.value = new PlacePolylineTool(this.layer, { mode: 'line' });
       },
     });
     mutableControls.appendChild(polylineLineButton);
@@ -684,10 +684,10 @@ export class AnnotationLayerView extends Tab {
       text: getAnnotationTypeHandler(AnnotationType.POLYLINE).icon,
       title: 'Annotate polyline (spheres)',
       onClick: () => {
-        this.layer.tool.value = new PlacePolylineTool(this.layer, {mode: 'spheres'});
+        this.layer.tool.value = new PlacePolylineTool(this.layer, { mode: 'spheres' });
       },
     });
-    mutableControls.appendChild(polylineSpheresButton);    
+    mutableControls.appendChild(polylineSpheresButton);
 
 
     toolbox.appendChild(mutableControls);
@@ -712,7 +712,7 @@ export class AnnotationLayerView extends Tab {
   }
 
   private clearSelectionClass() {
-    const {previousSelectedAnnotationLayerState, previousSelectedId} = this;
+    const { previousSelectedAnnotationLayerState, previousSelectedId } = this;
     if (previousSelectedAnnotationLayerState !== undefined) {
       this.previousSelectedAnnotationLayerState = undefined;
       this.previousSelectedId = undefined;
@@ -726,7 +726,7 @@ export class AnnotationLayerView extends Tab {
   }
 
   private clearHoverClass() {
-    const {previousHoverId, previousHoverAnnotationLayerState} = this;
+    const { previousHoverId, previousHoverAnnotationLayerState } = this;
     if (previousHoverAnnotationLayerState !== undefined) {
       this.previousHoverAnnotationLayerState = undefined;
       this.previousHoverId = undefined;
@@ -741,15 +741,15 @@ export class AnnotationLayerView extends Tab {
 
   private updateSelectionView() {
     const selectedValue = this.state.value;
-    let newSelectedId: string|undefined;
-    let newSelectedAnnotationLayerState: AnnotationLayerState|undefined;
+    let newSelectedId: string | undefined;
+    let newSelectedAnnotationLayerState: AnnotationLayerState | undefined;
     if (selectedValue !== undefined) {
       newSelectedId = selectedValue.id;
       newSelectedAnnotationLayerState = this.state.selectedAnnotationLayer;
     }
-    const {previousSelectedId, previousSelectedAnnotationLayerState} = this;
+    const { previousSelectedId, previousSelectedAnnotationLayerState } = this;
     if (newSelectedId === previousSelectedId &&
-        previousSelectedAnnotationLayerState === newSelectedAnnotationLayerState) {
+      previousSelectedAnnotationLayerState === newSelectedAnnotationLayerState) {
       return;
     }
     this.clearSelectionClass();
@@ -766,15 +766,15 @@ export class AnnotationLayerView extends Tab {
 
   private updateHoverView() {
     const selectedValue = this.displayState.hoverState.value;
-    let newHoverId: string|undefined;
-    let newAnnotationLayerState: AnnotationLayerState|undefined;
+    let newHoverId: string | undefined;
+    let newAnnotationLayerState: AnnotationLayerState | undefined;
     if (selectedValue !== undefined) {
       newHoverId = selectedValue.id;
       newAnnotationLayerState = selectedValue.annotationLayerState;
     }
-    const {previousHoverId, previousHoverAnnotationLayerState} = this;
+    const { previousHoverId, previousHoverAnnotationLayerState } = this;
     if (newHoverId === previousHoverId &&
-        newAnnotationLayerState === previousHoverAnnotationLayerState) {
+      newAnnotationLayerState === previousHoverAnnotationLayerState) {
       return;
     }
     this.clearHoverClass();
@@ -794,7 +794,7 @@ export class AnnotationLayerView extends Tab {
     }
     if (this.curCoordinateSpaceGeneration !== this.prevCoordinateSpaceGeneration) {
       this.updated = false;
-      const {headerRow} = this;
+      const { headerRow } = this;
       const symbolPlaceholder = document.createElement('div');
       symbolPlaceholder.style.gridColumn = `symbol`;
 
@@ -813,7 +813,7 @@ export class AnnotationLayerView extends Tab {
         const scale = document.createElement('scale');
         scale.classList.add('neuroglancer-annotations-view-dimension-scale');
         scale.textContent = formatScaleWithUnitAsString(
-            coordinateSpace.scales[dimIndex], coordinateSpace.units[dimIndex], {precision: 2});
+          coordinateSpace.scales[dimIndex], coordinateSpace.units[dimIndex], { precision: 2 });
         dimWidget.appendChild(name);
         dimWidget.appendChild(scale);
         dimWidget.style.gridColumn = `dim ${i + 1}`;
@@ -830,7 +830,7 @@ export class AnnotationLayerView extends Tab {
       }
       headerRow.appendChild(deletePlaceholder);
       this.listContainer.style.gridTemplateColumns =
-          `[symbol] min-content repeat(${i}, [dim] min-content) [delete] min-content`;
+        `[symbol] min-content repeat(${i}, [dim] min-content) [delete] min-content`;
       this.prevCoordinateSpaceGeneration = this.curCoordinateSpaceGeneration;
     }
     if (this.updated) {
@@ -841,7 +841,7 @@ export class AnnotationLayerView extends Tab {
     const self = this;
     function* sublistContainers() {
       yield self.headerRow;
-      for (const [state, {sublistContainer, listElements}] of self.attachedAnnotationStates) {
+      for (const [state, { sublistContainer, listElements }] of self.attachedAnnotationStates) {
         if (!state.source.readonly) isMutable = true;
         removeChildren(sublistContainer);
         listElements.clear();
@@ -884,7 +884,7 @@ export class AnnotationLayerView extends Tab {
     }
     const info = this.attachedAnnotationStates.get(state);
     if (info !== undefined) {
-      const {listElements} = info;
+      const { listElements } = info;
       const element = listElements.get(annotation.id);
       if (element !== undefined) {
         const newElement = this.makeAnnotationListElement(annotation, state);
@@ -935,7 +935,7 @@ export class AnnotationLayerView extends Tab {
     icon.classList.add('neuroglancer-annotation-list-entry-highlight');
     element.appendChild(icon);
 
-    let deleteButton: HTMLElement|undefined;
+    let deleteButton: HTMLElement | undefined;
 
     const maybeAddDeleteButton = () => {
       if (state.source.readonly) return;
@@ -956,7 +956,7 @@ export class AnnotationLayerView extends Tab {
     };
 
     let numRows = 0;
-    const {layerRank} = chunkTransform;
+    const { layerRank } = chunkTransform;
     const paddedChunkPosition = new Float32Array(layerRank);
     const addPositionRow = (chunkPosition: Float32Array, isVector = false) => {
       ++numRows;
@@ -966,29 +966,29 @@ export class AnnotationLayerView extends Tab {
       paddedChunkPosition.set(chunkPosition);
       const layerPosition = new Float32Array(layerRank);
       (isVector ? matrix.transformVector : matrix.transformPoint)(
-          layerPosition, chunkTransform.chunkToLayerTransform, layerRank + 1, paddedChunkPosition,
-          layerRank);
+        layerPosition, chunkTransform.chunkToLayerTransform, layerRank + 1, paddedChunkPosition,
+        layerRank);
       let i = 0;
       const addDims =
-          (viewDimensionIndices: readonly number[], layerDimensionIndices: readonly number[]) => {
-            for (const viewDim of viewDimensionIndices) {
-              const layerDim = layerDimensionIndices[viewDim];
-              if (layerDim !== -1) {
-                const coord = Math.floor(layerPosition[layerDim]);
-                const coordElement = document.createElement('div');
-                coordElement.textContent = coord.toString();
-                coordElement.classList.add('neuroglancer-annotation-coordinate');
-                coordElement.classList.add('neuroglancer-annotation-list-entry-highlight');
-                coordElement.style.gridColumn = `dim ${i + 1}`;
-                position.appendChild(coordElement);
-              }
-              ++i;
+        (viewDimensionIndices: readonly number[], layerDimensionIndices: readonly number[]) => {
+          for (const viewDim of viewDimensionIndices) {
+            const layerDim = layerDimensionIndices[viewDim];
+            if (layerDim !== -1) {
+              const coord = Math.floor(layerPosition[layerDim]);
+              const coordElement = document.createElement('div');
+              coordElement.textContent = coord.toString();
+              coordElement.classList.add('neuroglancer-annotation-coordinate');
+              coordElement.classList.add('neuroglancer-annotation-list-entry-highlight');
+              coordElement.style.gridColumn = `dim ${i + 1}`;
+              position.appendChild(coordElement);
             }
-          };
+            ++i;
+          }
+        };
       addDims(
-          this.globalDimensionIndices, chunkTransform.modelTransform.globalToRenderLayerDimensions);
+        this.globalDimensionIndices, chunkTransform.modelTransform.globalToRenderLayerDimensions);
       addDims(
-          this.localDimensionIndices, chunkTransform.modelTransform.localToRenderLayerDimensions);
+        this.localDimensionIndices, chunkTransform.modelTransform.localToRenderLayerDimensions);
       maybeAddDeleteButton();
     };
     switch (annotation.type) {
@@ -1006,6 +1006,7 @@ export class AnnotationLayerView extends Tab {
         break;
       case AnnotationType.SPHERE:
         addPositionRow(annotation.center);
+        addPositionRow(new Float32Array([annotation.radii[0]]), /*isVector=*/ true);
         break;
       case AnnotationType.LINE_OF_SPHERES:
         addPositionRow(annotation.pointA);
@@ -1058,13 +1059,13 @@ export class AnnotationLayerView extends Tab {
 
     element.addEventListener('mouseup', (event: MouseEvent) => {
       if (event.button === 2) {
-        const {layerRank} = chunkTransform;
+        const { layerRank } = chunkTransform;
         const chunkPosition = new Float32Array(layerRank);
         const layerPosition = new Float32Array(layerRank);
         getCenterPosition(chunkPosition, annotation);
         matrix.transformPoint(
-            layerPosition, chunkTransform.chunkToLayerTransform, layerRank + 1, chunkPosition,
-            layerRank);
+          layerPosition, chunkTransform.chunkToLayerTransform, layerRank + 1, chunkPosition,
+          layerRank);
         setLayerPosition(this.layer, chunkTransform, layerPosition);
       }
     });
@@ -1076,11 +1077,11 @@ export class AnnotationLayerView extends Tab {
 export class AnnotationDetailsTab extends Tab {
   private valid = false;
   private mouseEntered = false;
-  private segmentListWidget: AnnotationSegmentListWidget|undefined;
+  private segmentListWidget: AnnotationSegmentListWidget | undefined;
   constructor(
-      public state: Owned<SelectedAnnotationState>, public displayState: AnnotationDisplayState,
-      public setLayerPosition:
-          (layerPosition: Float32Array, annotationLayerState: AnnotationLayerState) => void) {
+    public state: Owned<SelectedAnnotationState>, public displayState: AnnotationDisplayState,
+    public setLayerPosition:
+      (layerPosition: Float32Array, annotationLayerState: AnnotationLayerState) => void) {
     super();
     this.element.classList.add('neuroglancer-annotation-details');
     this.registerDisposer(state);
@@ -1098,8 +1099,8 @@ export class AnnotationDetailsTab extends Tab {
       const selected = this.state.value;
       const annotationLayerState = this.state.selectedAnnotationLayer;
       this.displayState.hoverState.value =
-          (annotationLayerState !== undefined && selected !== undefined) ?
-          {id: selected.id, partIndex: selected.partIndex || 0, annotationLayerState} :
+        (annotationLayerState !== undefined && selected !== undefined) ?
+          { id: selected.id, partIndex: selected.partIndex || 0, annotationLayerState } :
           undefined;
     });
     this.element.addEventListener('mouseleave', () => {
@@ -1118,10 +1119,10 @@ export class AnnotationDetailsTab extends Tab {
     if (this.valid) {
       return;
     }
-    const {element} = this;
+    const { element } = this;
     removeChildren(element);
     this.valid = true;
-    const {reference} = this.state;
+    const { reference } = this.state;
     if (reference === undefined) {
       return;
     }
@@ -1157,7 +1158,7 @@ export class AnnotationDetailsTab extends Tab {
       select.appendChild(optSpheres);
       select.value = annotation.mode || 'line';
       select.addEventListener('change', () => {
-        const newAnn: Polyline = {...annotation, mode: (select.value === 'spheres' ? 'spheres' : 'line')};
+        const newAnn: Polyline = { ...annotation, mode: (select.value === 'spheres' ? 'spheres' : 'line') };
         annotationLayer.source.update(reference, newAnn);
         annotationLayer.source.commit(reference);
       });
@@ -1207,8 +1208,8 @@ export class AnnotationDetailsTab extends Tab {
       const position = document.createElement('div');
       position.className = 'neuroglancer-annotation-details-position';
       getPositionSummary(
-          position, annotation, chunkTransform,
-          layerPosition => this.setLayerPosition(layerPosition, annotationLayer));
+        position, annotation, chunkTransform,
+        layerPosition => this.setLayerPosition(layerPosition, annotationLayer));
       element.appendChild(position);
     }
 
@@ -1245,7 +1246,7 @@ export class AnnotationDetailsTab extends Tab {
     //   element.appendChild(length);
     // }
 
-    let {segmentListWidget} = this;
+    let { segmentListWidget } = this;
     if (segmentListWidget !== undefined) {
       if (segmentListWidget.reference !== reference) {
         segmentListWidget.dispose();
@@ -1255,7 +1256,7 @@ export class AnnotationDetailsTab extends Tab {
     }
     if (segmentListWidget === undefined) {
       this.segmentListWidget = segmentListWidget =
-          this.registerDisposer(new AnnotationSegmentListWidget(reference, annotationLayer));
+        this.registerDisposer(new AnnotationSegmentListWidget(reference, annotationLayer));
     }
     element.appendChild(segmentListWidget.element);
 
@@ -1269,7 +1270,7 @@ export class AnnotationDetailsTab extends Tab {
     } else {
       description.addEventListener('change', () => {
         const x = description.value;
-        annotationLayer.source.update(reference, {...annotation, description: x ? x : undefined});
+        annotationLayer.source.update(reference, { ...annotation, description: x ? x : undefined });
         annotationLayer.source.commit(reference);
       });
     }
@@ -1279,24 +1280,24 @@ export class AnnotationDetailsTab extends Tab {
 
 export class AnnotationTab extends Tab {
   private layerView = this.registerDisposer(
-      new AnnotationLayerView(this.layer, this.state.addRef(), this.layer.annotationDisplayState));
+    new AnnotationLayerView(this.layer, this.state.addRef(), this.layer.annotationDisplayState));
   private detailsTab = this.registerDisposer(new AnnotationDetailsTab(
-      this.state, this.layer.annotationDisplayState,
-      (layerPosition, state) => setLayerPosition(
-          this.layer, state.chunkTransform.value as ChunkTransformParameters, layerPosition)));
+    this.state, this.layer.annotationDisplayState,
+    (layerPosition, state) => setLayerPosition(
+      this.layer, state.chunkTransform.value as ChunkTransformParameters, layerPosition)));
   constructor(
-      public layer: Borrowed<UserLayerWithAnnotations>,
-      public state: Owned<SelectedAnnotationState>) {
+    public layer: Borrowed<UserLayerWithAnnotations>,
+    public state: Owned<SelectedAnnotationState>) {
     super();
     this.registerDisposer(state);
-    const {element} = this;
+    const { element } = this;
     element.classList.add('neuroglancer-annotations-tab');
     element.appendChild(this.layerView.element);
     element.appendChild(this.detailsTab.element);
     const updateDetailsVisibility = () => {
       this.detailsTab.visibility.value = this.state.validValue !== undefined && this.visible ?
-          WatchableVisibilityPriority.VISIBLE :
-          WatchableVisibilityPriority.IGNORED;
+        WatchableVisibilityPriority.VISIBLE :
+        WatchableVisibilityPriority.IGNORED;
     };
     this.registerDisposer(this.state.changed.add(updateDetailsVisibility));
     this.registerDisposer(this.visibility.changed.add(updateDetailsVisibility));
@@ -1304,7 +1305,7 @@ export class AnnotationTab extends Tab {
 }
 
 function getSelectedAssocatedSegment(annotationLayer: AnnotationLayerState) {
-  let segments: Uint64[]|undefined;
+  let segments: Uint64[] | undefined;
   const segmentationState = annotationLayer.displayState.segmentationState.value;
   if (segmentationState != null) {
     if (segmentationState.segmentSelectionState.hasSelectedSegment) {
@@ -1314,9 +1315,36 @@ function getSelectedAssocatedSegment(annotationLayer: AnnotationLayerState) {
   return segments;
 }
 
+// function getSelectedAssociatedSegments(
+//   annotationLayer: AnnotationLayerState,
+//   getBase = false,
+// ): BigUint64Array[] {
+//   const segments: bigint[][] = [];
+//   const { relationships } = annotationLayer.source;
+//   const { relationshipStates } = annotationLayer.displayState;
+//   for (let i = 0, count = relationships.length; i < count; ++i) {
+//     const segmentationState = relationshipStates.get(relationships[i])
+//       .segmentationState.value;
+//     if (segmentationState != null) {
+//       if (segmentationState.segmentSelectionState.hasSelectedSegment) {
+//         segments[i] = [segmentationState.segmentSelectionState.selectedSegment];
+//         if (getBase) {
+//           segments[i] = [
+//             ...segments[i],
+//             segmentationState.segmentSelectionState.baseSelectedSegment,
+//           ];
+//         }
+//         continue;
+//       }
+//     }
+//     segments[i] = [];
+//   }
+//   return segments.map((x) => BigUint64Array.from(x));
+// }
+
 abstract class PlaceAnnotationTool extends Tool {
   group: string;
-  annotationDescription: string|undefined;
+  annotationDescription: string | undefined;
   constructor(public layer: UserLayerWithAnnotations, options: any) {
     super();
     this.annotationDescription = verifyObjectProperty(options, 'description', verifyOptionalString);
@@ -1344,7 +1372,7 @@ export class PlacePointTool extends PlaceAnnotationTool {
   }
 
   trigger(mouseState: MouseSelectionState) {
-    const {annotationLayer} = this;
+    const { annotationLayer } = this;
     if (annotationLayer === undefined) {
       // Not yet ready.
       return;
@@ -1379,32 +1407,135 @@ export class PlacePointTool extends PlaceAnnotationTool {
 }
 
 function getMousePositionInAnnotationCoordinates(
-    mouseState: MouseSelectionState, annotationLayer: AnnotationLayerState): Float32Array|
-    undefined {
+  mouseState: MouseSelectionState, annotationLayer: AnnotationLayerState): Float32Array |
+  undefined {
   const chunkTransform = annotationLayer.chunkTransform.value;
   if (chunkTransform.error !== undefined) return undefined;
   const chunkPosition = new Float32Array(chunkTransform.modelTransform.unpaddedRank);
   if (!getChunkPositionFromCombinedGlobalLocalPositions(
-          chunkPosition, mouseState.position, annotationLayer.localPosition.value,
-          chunkTransform.layerRank, chunkTransform.combinedGlobalLocalToChunkTransform)) {
+    chunkPosition, mouseState.position, annotationLayer.localPosition.value,
+    chunkTransform.layerRank, chunkTransform.combinedGlobalLocalToChunkTransform)) {
     return undefined;
   }
   return chunkPosition;
 }
 
-abstract class TwoStepAnnotationTool extends PlaceAnnotationTool {
-  inProgressAnnotation:
-      {annotationLayer: AnnotationLayerState, reference: AnnotationReference, disposer: () => void}|
-      undefined;
+abstract class MultiStepAnnotationTool extends PlaceAnnotationTool {
+  inProgressAnnotation: { annotationLayer: AnnotationLayerState; reference: AnnotationReference; disposer: () => void; } | undefined;
 
   abstract getInitialAnnotation(
-      mouseState: MouseSelectionState, annotationLayer: AnnotationLayerState): Annotation;
+    mouseState: MouseSelectionState,
+    annotationLayer: AnnotationLayerState,
+  ): Annotation;
   abstract getUpdatedAnnotation(
-      oldAnnotation: Annotation, mouseState: MouseSelectionState,
-      annotationLayer: AnnotationLayerState): Annotation;
+    oldAnnotation: Annotation,
+    mouseState: MouseSelectionState,
+    annotationLayer: AnnotationLayerState,
+    triggered: boolean,
+  ): { newAnnotation: Annotation; finished: boolean };
 
   trigger(mouseState: MouseSelectionState) {
-    const {annotationLayer} = this;
+    const { annotationLayer } = this;
+    if (annotationLayer === undefined) {
+      // Not yet ready.
+      return;
+    }
+
+    if (mouseState.updateUnconditionally()) {
+      const updateNextPoint = (triggered: boolean = false) => {
+        const state = this.inProgressAnnotation!; // inProgressAnnotation.value!;
+        const reference = state.reference;
+        const annotationState = this.getUpdatedAnnotation(
+          reference.value!,
+          mouseState,
+          annotationLayer,
+          triggered,
+        );
+        const { newAnnotation, finished } = annotationState;
+        // if (
+        //   JSON.stringify(
+        //     annotationToJson(newAnnotation, annotationLayer.source),
+        //   ) ===
+        //   JSON.stringify(
+        //     annotationToJson(reference.value!, annotationLayer.source),
+        //   )
+        // ) {
+        //   return finished;
+        // }
+        state.annotationLayer.source.update(reference, newAnnotation);
+        this.layer.selectedAnnotation.value = {
+          id: reference.id,
+          sourceIndex: annotationLayer.sourceIndex,
+          subsource: annotationLayer.subsourceId
+        };
+        return finished;
+      };
+
+      if (this.inProgressAnnotation === undefined) {
+        const reference = annotationLayer.source.add(
+          this.getInitialAnnotation(mouseState, annotationLayer),
+          /*commit=*/ false,
+        );
+        this.layer.selectedAnnotation.value = {
+          id: reference.id,
+          sourceIndex: annotationLayer.sourceIndex,
+          subsource: annotationLayer.subsourceId
+        };
+        const mouseDisposer = mouseState.changed.add(updateNextPoint);
+        const disposer = () => {
+          mouseDisposer();
+          reference.dispose();
+        };
+        this.inProgressAnnotation = {
+          annotationLayer,
+          reference,
+          disposer,
+        };
+      } else {
+        const finished = updateNextPoint(true);
+        if (finished) this.complete();
+      }
+    }
+  }
+
+  disposed() {
+    this.deactivate();
+    super.disposed();
+  }
+
+  deactivate() {
+    const state = this.inProgressAnnotation;
+    if (state !== undefined) {
+      state.annotationLayer.source.delete(state.reference);
+      state.disposer();
+      this.inProgressAnnotation = undefined;
+    }
+  }
+
+  complete() {
+    const state = this.inProgressAnnotation;
+    if (state === undefined) return;
+    state.annotationLayer.source.commit(state.reference);
+    state.disposer();
+    this.inProgressAnnotation = undefined;
+  }
+
+  abstract undo(): void;
+}
+
+abstract class TwoStepAnnotationTool extends PlaceAnnotationTool {
+  inProgressAnnotation:
+    { annotationLayer: AnnotationLayerState, reference: AnnotationReference, disposer: () => void } |
+    undefined;
+
+  abstract getInitialAnnotation(
+    mouseState: MouseSelectionState, annotationLayer: AnnotationLayerState): Annotation;
+  abstract getUpdatedAnnotation(
+    oldAnnotation: Annotation, mouseState: MouseSelectionState,
+    annotationLayer: AnnotationLayerState): Annotation;
+
+  trigger(mouseState: MouseSelectionState) {
+    const { annotationLayer } = this;
     if (annotationLayer === undefined) {
       // Not yet ready.
       return;
@@ -1414,7 +1545,7 @@ abstract class TwoStepAnnotationTool extends PlaceAnnotationTool {
         const state = this.inProgressAnnotation!;
         const reference = state.reference;
         const newAnnotation =
-            this.getUpdatedAnnotation(reference.value!, mouseState, annotationLayer);
+          this.getUpdatedAnnotation(reference.value!, mouseState, annotationLayer);
         state.annotationLayer.source.update(reference, newAnnotation);
         this.layer.selectedAnnotation.value = {
           id: reference.id,
@@ -1425,7 +1556,7 @@ abstract class TwoStepAnnotationTool extends PlaceAnnotationTool {
 
       if (this.inProgressAnnotation === undefined) {
         const reference = annotationLayer.source.add(
-            this.getInitialAnnotation(mouseState, annotationLayer), /*commit=*/ false);
+          this.getInitialAnnotation(mouseState, annotationLayer), /*commit=*/ false);
         this.layer.selectedAnnotation.value = {
           id: reference.id,
           sourceIndex: annotationLayer.sourceIndex,
@@ -1444,7 +1575,7 @@ abstract class TwoStepAnnotationTool extends PlaceAnnotationTool {
       } else {
         updatePointB();
         this.inProgressAnnotation.annotationLayer.source.commit(
-            this.inProgressAnnotation.reference);
+          this.inProgressAnnotation.reference);
         this.inProgressAnnotation.disposer();
         this.inProgressAnnotation = undefined;
       }
@@ -1467,12 +1598,12 @@ abstract class TwoStepAnnotationTool extends PlaceAnnotationTool {
 
 
 abstract class PlaceTwoCornerAnnotationTool extends TwoStepAnnotationTool {
-  annotationType: AnnotationType.LINE|AnnotationType.AXIS_ALIGNED_BOUNDING_BOX;
+  annotationType: AnnotationType.LINE | AnnotationType.AXIS_ALIGNED_BOUNDING_BOX;
 
   getInitialAnnotation(mouseState: MouseSelectionState, annotationLayer: AnnotationLayerState):
-      Annotation {
+    Annotation {
     const point = getMousePositionInAnnotationCoordinates(mouseState, annotationLayer);
-    return <AxisAlignedBoundingBox|Line>{
+    return <AxisAlignedBoundingBox | Line>{
       id: '',
       type: this.annotationType,
       description: '',
@@ -1482,11 +1613,11 @@ abstract class PlaceTwoCornerAnnotationTool extends TwoStepAnnotationTool {
   }
 
   getUpdatedAnnotation(
-      oldAnnotation: AxisAlignedBoundingBox|Line, mouseState: MouseSelectionState,
-      annotationLayer: AnnotationLayerState): Annotation {
+    oldAnnotation: AxisAlignedBoundingBox | Line, mouseState: MouseSelectionState,
+    annotationLayer: AnnotationLayerState): Annotation {
     const point = getMousePositionInAnnotationCoordinates(mouseState, annotationLayer);
     if (point === undefined) return oldAnnotation;
-    return {...oldAnnotation, pointB: point};
+    return { ...oldAnnotation, pointB: point };
   }
 }
 
@@ -1507,15 +1638,15 @@ export class PlaceLineTool extends PlaceTwoCornerAnnotationTool {
   }
 
   getInitialAnnotation(mouseState: MouseSelectionState, annotationLayer: AnnotationLayerState):
-      Annotation {
+    Annotation {
     const result = super.getInitialAnnotation(mouseState, annotationLayer);
     result.segments = getSelectedAssocatedSegment(annotationLayer);
     return result;
   }
 
   getUpdatedAnnotation(
-      oldAnnotation: Line|AxisAlignedBoundingBox, mouseState: MouseSelectionState,
-      annotationLayer: AnnotationLayerState) {
+    oldAnnotation: Line | AxisAlignedBoundingBox, mouseState: MouseSelectionState,
+    annotationLayer: AnnotationLayerState) {
     const result = super.getUpdatedAnnotation(oldAnnotation, mouseState, annotationLayer);
     const segments = result.segments;
     if (segments !== undefined && segments.length > 0) {
@@ -1537,7 +1668,7 @@ PlaceLineTool.prototype.annotationType = AnnotationType.LINE;
 
 class PlaceEllipsoidTool extends TwoStepAnnotationTool {
   getInitialAnnotation(mouseState: MouseSelectionState, annotationLayer: AnnotationLayerState):
-      Annotation {
+    Annotation {
     const point = getMousePositionInAnnotationCoordinates(mouseState, annotationLayer);
 
     return <Ellipsoid>{
@@ -1551,8 +1682,8 @@ class PlaceEllipsoidTool extends TwoStepAnnotationTool {
   }
 
   getUpdatedAnnotation(
-      oldAnnotation: Ellipsoid, mouseState: MouseSelectionState,
-      annotationLayer: AnnotationLayerState) {
+    oldAnnotation: Ellipsoid, mouseState: MouseSelectionState,
+    annotationLayer: AnnotationLayerState) {
     const radii = getMousePositionInAnnotationCoordinates(mouseState, annotationLayer);
     if (radii === undefined) return oldAnnotation;
     const center = oldAnnotation.center;
@@ -1575,9 +1706,22 @@ class PlaceEllipsoidTool extends TwoStepAnnotationTool {
 }
 
 class PlaceSphereTool extends TwoStepAnnotationTool {
-  getInitialAnnotation(mouseState: MouseSelectionState, annotationLayer: AnnotationLayerState):
-      Annotation {
+  getInitialAnnotation(
+    mouseState: MouseSelectionState,
+    annotationLayer: AnnotationLayerState): Sphere {
     const point = getMousePositionInAnnotationCoordinates(mouseState, annotationLayer);
+    if (!point) {
+      // Retourne une sphère “vide” par défaut
+      return {
+        type: AnnotationType.SPHERE,
+        id: '',
+        description: '',
+        segments: [],
+        center: new Float32Array(3),
+        radii: new Float32Array(3),
+      };
+    }
+    const rank = point.length;
 
     return <Sphere>{
       type: AnnotationType.SPHERE,
@@ -1585,26 +1729,32 @@ class PlaceSphereTool extends TwoStepAnnotationTool {
       description: '',
       segments: getSelectedAssocatedSegment(annotationLayer),
       center: point,
-      radius: 0,
+      radii: new Float32Array(rank), // 0 par défaut
     };
   }
 
   getUpdatedAnnotation(
-      oldAnnotation: Sphere, mouseState: MouseSelectionState,
-      annotationLayer: AnnotationLayerState) {
-    const radii = getMousePositionInAnnotationCoordinates(mouseState, annotationLayer);
-    if (radii === undefined) return oldAnnotation;
+    oldAnnotation: Sphere,
+    mouseState: MouseSelectionState,
+    annotationLayer: AnnotationLayerState): Sphere {
+    const pos = getMousePositionInAnnotationCoordinates(mouseState, annotationLayer);
+    if (pos === undefined) return oldAnnotation;
     const center = oldAnnotation.center;
     const rank = center.length;
     let maxRadius = 0;
     for (let i = 0; i < rank; ++i) {
-      maxRadius = Math.max(maxRadius, Math.abs(center[i] - radii[i]));
+      maxRadius = Math.max(maxRadius, Math.abs(center[i] - pos[i]));
+    }
+    const radii = new Float32Array(rank);
+    for (let i = 0; i < rank; ++i) {
+      radii[i] = maxRadius;
     }
     return <Sphere>{
       ...oldAnnotation,
-      radius: maxRadius,
+      radii,
     };
   }
+
   get description() {
     return `annotate sphere`;
   }
@@ -1616,7 +1766,7 @@ class PlaceSphereTool extends TwoStepAnnotationTool {
 
 class PlaceLineOfSpheresTool extends TwoStepAnnotationTool {
   getInitialAnnotation(mouseState: MouseSelectionState, annotationLayer: AnnotationLayerState):
-      Annotation {
+    Annotation {
     const point = getMousePositionInAnnotationCoordinates(mouseState, annotationLayer);
 
     return <LineOfSpheres>{
@@ -1631,8 +1781,8 @@ class PlaceLineOfSpheresTool extends TwoStepAnnotationTool {
   }
 
   getUpdatedAnnotation(
-      oldAnnotation: LineOfSpheres, mouseState: MouseSelectionState,
-      annotationLayer: AnnotationLayerState) {
+    oldAnnotation: LineOfSpheres, mouseState: MouseSelectionState,
+    annotationLayer: AnnotationLayerState) {
     const radii = getMousePositionInAnnotationCoordinates(mouseState, annotationLayer);
     if (radii === undefined) return oldAnnotation;
     const center = oldAnnotation.pointA;
@@ -1667,140 +1817,202 @@ class PlaceLineOfSpheresTool extends TwoStepAnnotationTool {
     return ANNOTATE_LINE_OF_SPHERES_TOOL_ID;
   }
 }
-class PlacePolylineTool extends Tool {
-  annotationDescription: string|undefined;
-  mode: 'line'|'spheres' = 'line';
-  group = 'annotation';
-  layer!: UserLayerWithAnnotations;
 
-  private inProgress:
-      {annotationLayer: AnnotationLayerState, reference: AnnotationReference, points: Float32Array[]}|
-      undefined;
+class PlacePolylineTool extends MultiStepAnnotationTool {
+  getBaseSegment = false;
+  mode: 'line' | 'spheres' = 'line';
+  colorMode: 'label' | 'direction' | 'tortuosity' | 'default' = 'default';
+  tortuosity: number = 1;
+  private storedRelationships: Uint64[] | undefined;
 
-  constructor(layer: UserLayerWithAnnotations, options: any) {
-    super();
-    this.annotationDescription = verifyObjectProperty(options, 'description', verifyOptionalString);
-    this.mode = (options && options.mode === 'spheres') ? 'spheres' : 'line';
-    this.group = 'annotation';
-    this.layer = layer;
+  get description() {
+    return "annotate polyline";
   }
 
-  trigger(mouseState: MouseSelectionState) {
-    const annotationLayer = this.annotationLayer;
-    if (annotationLayer === undefined) return;
+  getInitialAnnotation(
+    mouseState: MouseSelectionState,
+    annotationLayer: AnnotationLayerState,
+  ): Annotation {
+    const point = getMousePositionInAnnotationCoordinates(
+      mouseState,
+      annotationLayer,
+    );
+    this.storedRelationships = getSelectedAssocatedSegment(
+      annotationLayer,
+    );
 
-    const pos = getMousePositionInAnnotationCoordinates(mouseState, annotationLayer);
-    if (pos === undefined) return;
-
-    if (mouseState.active) {
-      // primary click: start or add point
-      if (this.inProgress === undefined) {
-        const pts: Float32Array[] = [new Float32Array(pos), new Float32Array(pos)]; // last is movable placeholder
-        const ann: Polyline = {
-          id: '',
-          type: AnnotationType.POLYLINE,
-          description: this.annotationDescription || '',
-          segments: getSelectedAssocatedSegment(annotationLayer),
-          points: pts,
-          mode: this.mode,
-        };
-        const ref = annotationLayer.source.add(ann, /*commit=*/ false);
-        this.inProgress = {annotationLayer, reference: ref, points: pts};
-        // keep selection on new annotation
-        this.layer.selectedAnnotation.value = {
-          id: ref.id, sourceIndex: annotationLayer.sourceIndex, subsource: annotationLayer.subsourceId
-        };
-      } 
-      else {
-        const {points, reference} = this.inProgress;
-        points.splice(points.length - 1, 0, new Float32Array(pos));
-        const currentAnn = reference.value;
-        if (currentAnn && currentAnn.type === AnnotationType.POLYLINE) {
-          const newAnn: Polyline = {
-            ...currentAnn,
-            points,
-            mode: this.mode
-          };
-          annotationLayer.source.update(reference, newAnn);
-        }
-      }
-    } 
-    else {
-      // non-primary (e.g. right click) -> finalize
-      if (this.inProgress !== undefined) {
-        this.finish();
-      }
-    }
-  }
-
-  deactivate() {
-    // if aborting while in progress, delete the temporary annotation
-    if (this.inProgress !== undefined) {
-      try {
-        this.inProgress.annotationLayer.source.delete(this.inProgress.reference);
-      } finally {
-        this.inProgress.reference.dispose();
-        this.inProgress = undefined;
-      }
-    }
-  }
-
-  // call to finalize and commit the polyline
-  finish() {
-    if (this.inProgress === undefined) return;
-    const {reference, points, annotationLayer} = this.inProgress;
-    if (points.length >= 2) {
-      points.pop();
-    }
-    const finalAnn: Polyline = {
-      ...(reference.value! as Polyline), 
-      points, 
-      mode: this.mode
+    return <Polyline>{
+      type: AnnotationType.POLYLINE,
+      id: "",
+      description: "",
+      segments: this.storedRelationships,
+      points: [point, point],
+      mode: this.mode,
+      colorMode: annotationLayer.colorMode ? annotationLayer.colorMode.value : 'default',
+      // color: annotationLayer.source.properties.color.default,
+      // colorMode: this.colorMode || 'default',
+      // tortuosity: this.tortuosity || 1,
+      // properties: annotationLayer.source.properties.map((x) => x.default),
     };
-    annotationLayer.source.update(reference, finalAnn);
-    annotationLayer.source.commit(reference);
-    reference.dispose();
-    this.inProgress = undefined;
   }
 
-  get annotationLayer(): AnnotationLayerState|undefined {
-    for (const s of this.layer.annotationStates.states) {
-      if (!s.source.readonly) return s;
+  getUpdatedAnnotation(
+    oldAnnotation: Polyline,
+    mouseState: MouseSelectionState,
+    annotationLayer: AnnotationLayerState,
+    triggered: boolean,
+  ) {
+    function annotationWithUpdatedLastPoint(
+      annotation: Polyline,
+      point: Float32Array,
+    ) {
+      return <Polyline>{
+        ...annotation,
+        points: [...annotation.points.slice(0, -1), point],
+      };
     }
-    return undefined;
+    function annotationWithNewPoint(annotation: Polyline, point: Float32Array) {
+      return <Polyline>{
+        ...annotation,
+        points: [...annotation.points, point],
+      };
+    }
+
+    const point = getMousePositionInAnnotationCoordinates(
+      mouseState,
+      annotationLayer,
+    );
+    if (point === undefined)
+      return { newAnnotation: oldAnnotation, finished: false };
+
+    let newAnnotation : Polyline;
+    let finished = false;
+    if (!triggered) {
+      // Show a preview of the point being added until a click is triggered.
+      newAnnotation = annotationWithUpdatedLastPoint(oldAnnotation, point);
+    } else {
+      // Check if the point is the same as the last point, if so, done
+      const lastPoint = oldAnnotation.points[oldAnnotation.points.length - 1];
+      const secondLastPoint =
+        oldAnnotation.points[oldAnnotation.points.length - 2];
+      finished = arraysEqual(lastPoint, secondLastPoint);
+      // Add the point to the annotation if not finished.
+      newAnnotation =
+        finished && oldAnnotation.points.length > 2
+          ? oldAnnotation
+          : annotationWithNewPoint(oldAnnotation, point);
+    }
+
+
+    const initialRelationships = this.storedRelationships || [];
+    const newRelationships = getSelectedAssocatedSegment(annotationLayer) || [];
+
+    const merged: Uint64[] = [];
+
+    for (const x of initialRelationships) {
+      merged.push(x);
+    }
+
+    for (const x of newRelationships) {
+      const exists = initialRelationships.some(
+        (y: Uint64) => y.low === x.low && y.high === x.high
+      );
+      if (!exists) {
+        merged.push(x);
+      }
+    }
+
+    newAnnotation.segments = merged;
+    // Mettre à jour l'annotation avec le colorMode de la couche
+    newAnnotation.colorMode = annotationLayer.colorMode ? annotationLayer.colorMode.value : 'default';
+
+    // Pré-calculer les directions et la tortuosité
+    newAnnotation.segmentDirections = calculateSegmentDirections(newAnnotation.points);
+
+    // const initialRelationships = this.storedRelationships;
+    // const newRelationships = getSelectedAssocatedSegment(
+    //   annotationLayer,
+    //   //this.getBaseSegment,
+    // );
+    // if (initialRelationships === undefined) {
+    //   newAnnotation.segments = newRelationships;
+    // } else {
+    //   newAnnotation.segments = Array.from(
+    //     newRelationships,
+    //     (newSegments, i) => {
+    //       const initialSegments = initialRelationships[i];
+    //       newSegments = newSegments.filter((x) => !initialSegments.includes(x));
+    //       return BigUint64Array.from([...initialSegments, ...newSegments]);
+    //     },
+    //   );
+    // }
+
+
+    if (triggered) {
+      // Store the initial relationships for the next time the tool is triggered.
+      // Otherwise just show a preview
+      this.storedRelationships = newAnnotation.segments;
+    }
+    return { newAnnotation, finished };
   }
 
-  get description() { 
-    return 'annotate polyline'; 
-  }
-  toJSON() { 
+  toJSON() {
     return ANNOTATE_POLYLINE_TOOL_ID;
+  }
+
+  private removeLastPointFromAnnotation() {
+    function annotationWithoutLastPoint(annotation: Polyline) {
+      return <Polyline>{
+        ...annotation,
+        points: annotation.points.slice(0, -1),
+      };
+    }
+    const state = this.inProgressAnnotation;
+    if (state === undefined) return;
+    const annotation = state.reference.value;
+    if (annotation === null || annotation === undefined) return;
+    if ((annotation as Polyline).points.length > 2) {
+      state.annotationLayer.source.update(
+        state.reference,
+        annotationWithoutLastPoint(annotation as Polyline),
+      );
+    }
+    // If preferred, could use this to prevent polylines that are a single point.
+    // state.annotationLayer.source.delete(state.reference);
+  }
+
+  complete() {
+    this.removeLastPointFromAnnotation();
+    super.complete();
+  }
+
+  undo() {
+    this.removeLastPointFromAnnotation();
   }
 }
 
-// register
 
 registerTool(
-    ANNOTATE_POINT_TOOL_ID,
-    (layer, options) => new PlacePointTool(<UserLayerWithAnnotations>layer, options));
+  ANNOTATE_POINT_TOOL_ID,
+  (layer, options) => new PlacePointTool(<UserLayerWithAnnotations>layer, options));
 registerTool(
-    ANNOTATE_BOUNDING_BOX_TOOL_ID,
-    (layer, options) => new PlaceBoundingBoxTool(<UserLayerWithAnnotations>layer, options));
+  ANNOTATE_BOUNDING_BOX_TOOL_ID,
+  (layer, options) => new PlaceBoundingBoxTool(<UserLayerWithAnnotations>layer, options));
 registerTool(
-    ANNOTATE_LINE_TOOL_ID,
-    (layer, options) => new PlaceLineTool(<UserLayerWithAnnotations>layer, options));
+  ANNOTATE_LINE_TOOL_ID,
+  (layer, options) => new PlaceLineTool(<UserLayerWithAnnotations>layer, options));
 registerTool(
-    ANNOTATE_ELLIPSOID_TOOL_ID,
-    (layer, options) => new PlaceEllipsoidTool(<UserLayerWithAnnotations>layer, options));
+  ANNOTATE_ELLIPSOID_TOOL_ID,
+  (layer, options) => new PlaceEllipsoidTool(<UserLayerWithAnnotations>layer, options));
 registerTool(
-    ANNOTATE_SPHERE_TOOL_ID,
-    (layer, options) => new PlaceSphereTool(<UserLayerWithAnnotations>layer, options));
+  ANNOTATE_SPHERE_TOOL_ID,
+  (layer, options) => new PlaceSphereTool(<UserLayerWithAnnotations>layer, options));
 registerTool(
-    ANNOTATE_LINE_OF_SPHERES_TOOL_ID,
-    (layer, options) => new PlaceLineOfSpheresTool(<UserLayerWithAnnotations>layer, options)); 
+  ANNOTATE_LINE_OF_SPHERES_TOOL_ID,
+  (layer, options) => new PlaceLineOfSpheresTool(<UserLayerWithAnnotations>layer, options));
 registerTool(
-    ANNOTATE_POLYLINE_TOOL_ID, 
-    (layer, options) => new PlacePolylineTool(<UserLayerWithAnnotations>layer, options));
+  ANNOTATE_POLYLINE_TOOL_ID,
+  (layer, options) => new PlacePolylineTool(<UserLayerWithAnnotations>layer, options));
 
 export interface UserLayerWithAnnotations extends UserLayer {
   selectedAnnotation: SelectedAnnotationState;
@@ -1812,8 +2024,8 @@ export interface UserLayerWithAnnotations extends UserLayer {
 const SELECTED_ANNOTATION_JSON_KEY = 'selectedAnnotation';
 const ANNOTATION_COLOR_JSON_KEY = 'annotationColor';
 const ANNOTATION_FILL_OPACITY_JSON_KEY = 'annotationFillOpacity';
-export function UserLayerWithAnnotationsMixin<TBase extends {new (...args: any[]): UserLayer}>(
-    Base: TBase) {
+export function UserLayerWithAnnotationsMixin<TBase extends { new(...args: any[]): UserLayer }>(
+  Base: TBase) {
   abstract class C extends Base implements UserLayerWithAnnotations {
     annotationStates = this.registerDisposer(new MergedAnnotationStates());
     annotationDisplayState = new AnnotationDisplayState();
@@ -1830,7 +2042,7 @@ export function UserLayerWithAnnotationsMixin<TBase extends {new (...args: any[]
         getter: () => new AnnotationTab(this, this.selectedAnnotation.addRef())
       });
 
-      let annotationStateReadyBinding: (() => void)|undefined;
+      let annotationStateReadyBinding: (() => void) | undefined;
 
       const updateReadyBinding = () => {
         const isReady = this.isReady;
@@ -1844,16 +2056,16 @@ export function UserLayerWithAnnotationsMixin<TBase extends {new (...args: any[]
       this.readyStateChanged.add(updateReadyBinding);
       updateReadyBinding();
 
-      const {mouseState} = this.manager.layerSelectedValues;
+      const { mouseState } = this.manager.layerSelectedValues;
       this.registerDisposer(mouseState.changed.add(() => {
         if (mouseState.active) {
-          const {pickedAnnotationLayer} = mouseState;
+          const { pickedAnnotationLayer } = mouseState;
           if (pickedAnnotationLayer !== undefined &&
-              this.annotationStates.states.includes(pickedAnnotationLayer)) {
+            this.annotationStates.states.includes(pickedAnnotationLayer)) {
             const existingValue = this.annotationDisplayState.hoverState.value;
             if (existingValue === undefined || existingValue.id !== mouseState.pickedAnnotationId!
-                || existingValue.partIndex !== mouseState.pickedOffset ||
-                existingValue.annotationLayerState !== pickedAnnotationLayer) {
+              || existingValue.partIndex !== mouseState.pickedOffset ||
+              existingValue.annotationLayerState !== pickedAnnotationLayer) {
               this.annotationDisplayState.hoverState.value = {
                 id: mouseState.pickedAnnotationId!,
                 partIndex: mouseState.pickedOffset,
@@ -1876,12 +2088,12 @@ export function UserLayerWithAnnotationsMixin<TBase extends {new (...args: any[]
       this.selectedAnnotation.restoreState(specification[SELECTED_ANNOTATION_JSON_KEY]);
       this.annotationDisplayState.color.restoreState(specification[ANNOTATION_COLOR_JSON_KEY]);
       this.annotationDisplayState.fillOpacity.restoreState(
-          specification[ANNOTATION_FILL_OPACITY_JSON_KEY]);
+        specification[ANNOTATION_FILL_OPACITY_JSON_KEY]);
     }
 
     addLocalAnnotations(
-        loadedSubsource: LoadedDataSubsource, source: AnnotationSource, role: RenderLayerRole) {
-      const {subsourceEntry} = loadedSubsource;
+      loadedSubsource: LoadedDataSubsource, source: AnnotationSource, role: RenderLayerRole) {
+      const { subsourceEntry } = loadedSubsource;
       const state = new AnnotationLayerState({
         localPosition: this.localPosition,
         transform: loadedSubsource.getRenderLayerTransform(),
@@ -1896,12 +2108,12 @@ export function UserLayerWithAnnotationsMixin<TBase extends {new (...args: any[]
     }
 
     addStaticAnnotations(loadedSubsource: LoadedDataSubsource) {
-      const {subsourceEntry} = loadedSubsource;
-      const {staticAnnotations} = subsourceEntry.subsource;
+      const { subsourceEntry } = loadedSubsource;
+      const { staticAnnotations } = subsourceEntry.subsource;
       if (staticAnnotations === undefined) return false;
       loadedSubsource.activate(() => {
         this.addLocalAnnotations(
-            loadedSubsource, staticAnnotations, RenderLayerRole.DEFAULT_ANNOTATION);
+          loadedSubsource, staticAnnotations, RenderLayerRole.DEFAULT_ANNOTATION);
       });
       return true;
     }
@@ -1922,15 +2134,15 @@ export function UserLayerWithAnnotationsMixin<TBase extends {new (...args: any[]
       }
       if (annotationLayer.source instanceof MultiscaleAnnotationSource) {
         const dataFetchLayer = refCounted.registerDisposer(new DataFetchSliceViewRenderLayer(
-            annotationLayer.source.addRef(),
-            {transform: state.transform, localPosition: state.localPosition}));
+          annotationLayer.source.addRef(),
+          { transform: state.transform, localPosition: state.localPosition }));
         refCounted.registerDisposer(loadedSubsource.messages.addChild(dataFetchLayer.messages));
         refCounted.registerDisposer(
-            registerNested(this.annotationDisplayState.filterBySegmentation, (context, value) => {
-              if (!value) {
-                context.registerDisposer(this.addRenderLayer(dataFetchLayer.addRef()));
-              }
-            }));
+          registerNested(this.annotationDisplayState.filterBySegmentation, (context, value) => {
+            if (!value) {
+              context.registerDisposer(this.addRenderLayer(dataFetchLayer.addRef()));
+            }
+          }));
       }
     }
 

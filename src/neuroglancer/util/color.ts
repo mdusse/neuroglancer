@@ -22,6 +22,7 @@ import {WatchableValue} from 'neuroglancer/trackable_value';
 import {float32ToString} from 'neuroglancer/util/float32_to_string';
 import {vec3, vec4} from 'neuroglancer/util/geom';
 import {hexEncodeByte} from 'neuroglancer/util/hex';
+import {glsl_COLORMAPS} from 'neuroglancer/webgl/colormaps';
 
 /**
  * Parse the serialization of a color.
@@ -98,6 +99,66 @@ export function serializeColor(x: vec3|vec4) {
     }
     result += `, ${float32ToString(x[3])})`;
     return result;
+  }
+}
+
+const labelToColor = new Map<string, Float32Array>();
+const colormap = glsl_COLORMAPS; // WebglColormaps (colormapJet, colormapCubehelix)
+
+export function stringToColor(label: string): Float32Array {
+  if (!labelToColor.has(label)) {
+    let hash = 0;
+    for (let i = 0; i < label.length; i++) {
+      hash = label.charCodeAt(i) + ((hash << 5) - hash);
+    }
+    const index = Math.abs(hash) % colormap.length;
+    const hexColor = colormap[index];
+    const r = parseInt(hexColor.substring(1, 3), 16) / 255;
+    const g = parseInt(hexColor.substring(3, 5), 16) / 255;
+    const b = parseInt(hexColor.substring(5, 7), 16) / 255;
+    const color = new Float32Array([r, g, b]);
+    labelToColor.set(label, color);
+  }
+  return labelToColor.get(label)!;
+}
+
+
+export function getColorForSegment(
+  label: string,
+  direction: Float32Array,
+  tortuosity: number,
+  mode: 'label' | 'direction' | 'tortuosity'
+): Float32Array {
+  const baseColor = stringToColor(label);
+  const finalColor = new Float32Array(3);
+
+  switch (mode) {
+    case 'label':
+      return baseColor;
+
+    case 'direction':
+      // Normaliser la direction
+      const directionLength = Math.sqrt(
+        direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]
+      );
+      if (directionLength > 0) {
+        for (let i = 0; i < 3; i++) {
+          finalColor[i] = Math.abs(direction[i] / directionLength);
+        }
+      } else {
+        finalColor.set([1, 1, 1]);
+      }
+      return finalColor;
+
+    case 'tortuosity':
+      // Utiliser la tortuosité pour ajuster la luminosité
+      const brightness = 1 - Math.min(tortuosity, 1);
+      for (let i = 0; i < 3; i++) {
+        finalColor[i] = baseColor[i] * brightness;
+      }
+      return finalColor;
+    default:
+      return baseColor;
   }
 }
 

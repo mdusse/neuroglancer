@@ -8,6 +8,7 @@ import {emitterDependentShaderGetter, ShaderBuilder, ShaderProgram} from 'neurog
 import {defineVectorArrayVertexShaderInput} from 'neuroglancer/webgl/shader_lib';
 import {SphereRenderHelper} from 'neuroglancer/webgl/spheres';
 import {getSquareCornersBuffer} from 'neuroglancer/webgl/square_corners_buffer';
+import { glsl_computeCenterOrientEllipse, glsl_computeCrossSectionEllipse } from '../webgl/ellipse';
 
 const tempMat4 = mat4.create();
 
@@ -26,7 +27,7 @@ struct SubspaceParams {
   bool cull;
 };
 SubspaceParams getSubspaceParams() {
-  SubspaceParams params;
+    SubspaceParams params;
   highp float modelCenter[${rank}] = getCenterAndRadius0();
   highp float modelRadius[${rank}] = getCenterAndRadius1();
   float radiusAdjustment = 1.0;
@@ -46,9 +47,9 @@ SubspaceParams getSubspaceParams() {
   }
   radiusAdjustment = sqrt(max(0.0, radiusAdjustment));
   params.subspaceCenter = projectModelVectorToSubspace(modelCenter);
-  params.subspaceRadius = projectModelVectorToSubspace(modelRadius) * radiusAdjustment;
+  params.subspaceRadius = projectModelVectorToSubspace(modelRadius)[0] * radiusAdjustment;
   params.clipCoefficient = clipCoefficient;
-  params.cull = clipCoefficient == 0.0 || radiusAdjustment == 0.0;
+  params.cull = radiusAdjustment == 0.0;
   return params;
 }
 `);
@@ -79,27 +80,19 @@ class PerspectiveRenderHelper extends RenderHelper {
     builder.addUniform('highp vec4', 'uLightDirection');
     builder.addUniform('highp mat4', 'uNormalTransform');
     builder.addVarying('highp float', 'vClipCoefficient');
-    builder.addFragmentCode(`
-vec4 getSphereColor() {
-  // If annotation has color field: color[0..2]
-  highp float r = getAnnotationFloatFieldOptional("color[0]", 1.0);
-  highp float g = getAnnotationFloatFieldOptional("color[1]", 0.2);
-  highp float b = getAnnotationFloatFieldOptional("color[2]", 0.2);
-  return vec4(r, g, b, 1.0);
-}
-`);
     builder.setVertexMain(`
 SubspaceParams params = getSubspaceParams();
+float r = params.subspaceRadius;
 if (params.cull) {
   gl_Position = vec4(2.0, 0.0, 0.0, 1.0);
   return;
 }
 vClipCoefficient = params.clipCoefficient;
-emitSphere(uModelViewProjection, uNormalTransform, params.subspaceCenter, params.subspaceRadius, uLightDirection);
+emitSphere(uModelViewProjection, uNormalTransform, params.subspaceCenter, vec3(r,r,r), uLightDirection);
 ${this.setPartIndex(builder)};
 `);
     builder.setFragmentMain(`
-emitAnnotation(vec4(vColor.rgb * vLightingFactor, vColor.a * vClipCoefficient));
+emitAnnotation(vec4(1.0, 0.2, 0.2, vLightingFactor * vClipCoefficient));
 `);
   });
 
@@ -107,16 +100,20 @@ emitAnnotation(vec4(vColor.rgb * vLightingFactor, vColor.a * vClipCoefficient));
 
   draw(context: AnnotationRenderContext&{renderContext: PerspectiveViewRenderContext}) {
     const shader = this.shaderGetter(context.renderContext.emitter);
+
     this.enable(shader, context, () => {
       const {gl} = shader;
+
       let lightVec = <vec3>this.tempLightVec;
       let {lightDirection, ambientLighting, directionalLighting} = context.renderContext;
       vec3.scale(lightVec, lightDirection, directionalLighting);
       lightVec[3] = ambientLighting;
       gl.uniform4fv(shader.uniform('uLightDirection'), lightVec);
+
       gl.uniformMatrix4fv(
           shader.uniform('uNormalTransform'), /*transpose=*/ false,
-          mat4.transpose(mat4.create(), context.renderSubspaceInvModelMatrix));
+          mat4.transpose(tempMat4, context.renderSubspaceInvModelMatrix));
+
       this.sphereRenderHelper.draw(shader, context.count);
     });
   }
@@ -132,21 +129,25 @@ class SliceViewRenderHelper extends RenderHelper {
 
   private shaderGetter = emitterDependentShaderGetter(this, this.gl, (builder: ShaderBuilder) => {
     this.defineShader(builder);
+    defineVectorArrayVertexShaderInput(builder, 'float', 'AnnotationColor', 3);
     builder.addUniform('highp mat4', 'uViewportToObject');
     builder.addUniform('highp mat4', 'uObjectToViewport');
     builder.addUniform('highp mat4', 'uViewportToDevice');
     builder.addAttribute('highp vec2', 'aCornerOffset');
     builder.addVarying('highp vec2', 'vCircleCoord');
+    builder.addVarying('highp vec3', 'vColorOut');
     builder.addVarying('highp float', 'vClipCoefficient');
-    builder.addFragmentCode(`
-vec4 getSphereColor2D() {
-  // If annotation has color field: color[0..2]
-  highp float r = getAnnotationFloatFieldOptional("color[0]", 1.0);
-  highp float g = getAnnotationFloatFieldOptional("color[1]", 0.2);
-  highp float b = getAnnotationFloatFieldOptional("color[2]", 0.2);
-  return vec4(r, g, b, 0.6);
-}
-`);
+    builder.addVertexCode(glsl_computeCrossSectionEllipse);
+    builder.addVertexCode(glsl_computeCenterOrientEllipse);
+   // builder.addFragmentCode(`
+// vec4 getSphereColor2D() {
+//   // If annotation has color field: color[0..2]
+//   highp float r = getAnnotationFloatFieldOptional("color[0]", 1.0);
+//   highp float g = getAnnotationFloatFieldOptional("color[1]", 0.2);
+//   highp float b = getAnnotationFloatFieldOptional("color[2]", 0.2);
+//   return vec4(r, g, b, 0.6);
+// }
+// `);
     builder.setVertexMain(`
 SubspaceParams params = getSubspaceParams();
 if (params.cull) {
@@ -154,10 +155,30 @@ if (params.cull) {
   return;
 }
 vClipCoefficient = params.clipCoefficient;
+highp float color[3] = getAnnotationColor0();
+vColorOut = vec3(color[0], color[1], color[2]);
+// Transformer le rayon en coordonnées viewport comme dans ellipsoid.ts
+mat3 Aobject = mat3(0.0);
+float r = max(params.subspaceRadius, 1e-3);
+Aobject[0][0] = 1.0 / (r * r);
+Aobject[1][1] = 1.0 / (r * r);
+Aobject[2][2] = 1.0 / (r * r);
+mat3 RviewportToObject = mat3(uViewportToObject);
+mat3 Aviewport = transpose(RviewportToObject) * Aobject * RviewportToObject;
 vec3 cViewport = (uObjectToViewport * vec4(params.subspaceCenter, 1.0)).xyz;
-float r = params.subspaceRadius;
-vec2 viewportCorner = cViewport.xy + aCornerOffset * r;
-gl_Position = uViewportToDevice * vec4(viewportCorner, 0.0, 1.0);
+EllipseQuadraticForm quadraticForm = computeCrossSectionEllipse(Aviewport, cViewport);
+vec2 u1, u2;
+float a, b;
+CenterOrientEllipse centerOrient = computeCenterOrientEllipse(quadraticForm);
+vec2 viewportCorner = centerOrient.k +
+  centerOrient.u1 * aCornerOffset.x * centerOrient.a +
+  centerOrient.u2 * aCornerOffset.y * centerOrient.b;
+if (centerOrient.valid) {
+  gl_Position = uViewportToDevice * vec4(viewportCorner, 0.0, 1.0);
+} else {
+  gl_Position = vec4(2.0, 0.0, 0.0, 1.0);
+}
+
 vCircleCoord = aCornerOffset;
 ${this.setPartIndex(builder)};
 `);
@@ -165,8 +186,7 @@ ${this.setPartIndex(builder)};
 if (dot(vCircleCoord, vCircleCoord) > 1.0) {
   discard;
 }
-  vec4 vColor = getSphereColor2D();
-emitAnnotation(vec4(vColor.rgb, vColor.a * vClipCoefficient));
+emitAnnotation(vec4(vColorOut, 0.6 * vClipCoefficient));
 `);
   });
 
@@ -174,17 +194,24 @@ emitAnnotation(vec4(vColor.rgb, vColor.a * vClipCoefficient));
     const shader = this.shaderGetter(context.renderContext.emitter);
     this.enable(shader, context, () => {
       const {gl} = shader;
+      
+      //gl.bindBuffer(WebGL2RenderingContext.ARRAY_BUFFER, null);
+      const binder = shader.vertexShaderInputBinders['AnnotationColor'];
+      binder.enable(3); // 3 composantes (r,g,b)
+      binder.bind(
+          context.buffer.buffer!, WebGL2RenderingContext.FLOAT, /*normalized=*/ false,
+          /*stride=*/ 0, context.bufferOffset + 2 * Float32Array.BYTES_PER_ELEMENT);
       const aCornerOffset = shader.attribute('aCornerOffset');
       this.squareCornersBuffer.bindToVertexAttrib(aCornerOffset, /*components=*/ 2);
       const viewportToObject = mat4.multiply(
-          tempMat4, context.renderSubspaceInvModelMatrix,
+          mat4.create(), context.renderSubspaceInvModelMatrix,
           context.renderContext.sliceView.invViewMatrix);
       gl.uniformMatrix4fv(
           shader.uniform('uViewportToObject'), /*transpose=*/ false, viewportToObject);
       gl.uniformMatrix4fv(
           shader.uniform('uViewportToDevice'), /*transpose=*/ false,
           context.renderContext.sliceView.projectionMat);
-      const objectToViewport = tempMat4;
+      const objectToViewport = mat4.create();
       mat4.invert(objectToViewport, viewportToObject);
       gl.uniformMatrix4fv(
           shader.uniform('uObjectToViewport'), /*transpose=*/ false, objectToViewport);
@@ -192,27 +219,28 @@ emitAnnotation(vec4(vColor.rgb, vColor.a * vClipCoefficient));
       shader.gl.disableVertexAttribArray(aCornerOffset);
 
 
-      if (DEBUG) {
-        const center = vec3.fromValues(3406.98779296875, 3234.910400390625, 4045);
-        const radius = 10;
+      // if (DEBUG) {
+      //   const center = vec3.fromValues(3406.98779296875, 3234.910400390625, 4045);
+      //   const radius = 10;
 
-        const Aobject = mat3.create();
-        Aobject[0] = 1 / (radius * radius);
+      //   const Aobject = mat3.create();
+      //   Aobject[0] = 1 / (radius * radius);
         
-        const RviewportToObject = mat3.fromMat4(mat3.create(), viewportToObject);
-        const Aviewport =
-            mat3.multiply(mat3.create(), mat3.transpose(mat3.create(), RviewportToObject), Aobject);
-        mat3.multiply(Aviewport, Aviewport, RviewportToObject);
-        const cViewport = vec3.transformMat4(vec3.create(), center, objectToViewport);
+      //   const RviewportToObject = mat3.fromMat4(mat3.create(), viewportToObject);
+      //   const Aviewport =
+      //       mat3.multiply(mat3.create(), mat3.transpose(mat3.create(), RviewportToObject), Aobject);
+      //   mat3.multiply(Aviewport, Aviewport, RviewportToObject);
+      //   const cViewport = vec3.transformMat4(vec3.create(), center, objectToViewport);
 
-        console.log('Aviewport', Aviewport);
-        console.log('cViewport', cViewport);
+      //   console.log('Aviewport', Aviewport);
+      //   console.log('cViewport', cViewport);
 
-        // const p = computeCrossSectionEllipseDebug(Aviewport, cViewport);
-        // const centerOrient = computeCenterOrientEllipseDebug(p);
-        // console.log(p);
-        // console.log(centerOrient);
-      }
+      //   // const p = computeCrossSectionEllipseDebug(Aviewport, cViewport);
+      //   // const centerOrient = computeCenterOrientEllipseDebug(p);
+      //   // console.log(p);
+      //   // console.log(centerOrient);
+      // }
+      binder.disable();
     });
   }
 }
@@ -224,7 +252,9 @@ registerAnnotationTypeRenderHandler<Sphere>(AnnotationType.SPHERE, {
   sliceViewRenderHelper: SliceViewRenderHelper,
   perspectiveViewRenderHelper: PerspectiveRenderHelper,
   pickIdsPerInstance: 1,
-  snapPosition: () => {},
+  snapPosition: (/*position, data, offset*/) => {
+    // position.set(new Float32Array(data, offset, position.length));
+  },
   getRepresentativePoint(position, ann) {
     position.set(ann.center);
   },

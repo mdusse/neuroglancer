@@ -41,6 +41,7 @@ export class AnnotationDisplayState {
       new WatchableValue(null);
   filterBySegmentation = new TrackableBoolean(false);
   hoverState = new AnnotationHoverState(undefined);
+  colorMode: WatchableValue<'label' | 'direction' | 'tortuosity' | 'combined'> = new WatchableValue('label'); 
 }
 
 export class AnnotationLayerState extends RefCounted {
@@ -52,6 +53,7 @@ export class AnnotationLayerState extends RefCounted {
   subsourceId: string;
   subsourceIndex: number;
   displayState: AnnotationDisplayState;
+  colorMode: WatchableValue<'label' | 'direction' | 'tortuosity' | 'default'>;
 
   readonly chunkTransform: WatchableValueInterface<ValueOrError<ChunkTransformParameters>>;
   constructor(options: {
@@ -65,6 +67,8 @@ export class AnnotationLayerState extends RefCounted {
     role?: RenderLayerRole,
   }) {
     super();
+    this.colorMode = new WatchableValue<'label' | 'direction' | 'tortuosity' | 'default'>('default');
+    this.registerDisposer(this.colorMode.changed);
     const {
       transform,
       localPosition,

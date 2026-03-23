@@ -200,6 +200,7 @@ interface AnnotationRenderHelperConstructor {
 }
 
 interface AnnotationTypeRenderHandler<T extends Annotation> {
+  // defineShaderNoOpSetters: (builder: ShaderBuilder) => void;
   perspectiveViewRenderHelper: AnnotationRenderHelperConstructor;
   sliceViewRenderHelper: AnnotationRenderHelperConstructor;
   pickIdsPerInstance: number;

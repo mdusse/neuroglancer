@@ -252,6 +252,7 @@ class _AnnotationLayerOptions(object):
     __slots__ = ()
     annotation_color = annotationColor = wrapped_property('annotationColor', optional(text_type))
     annotation_fill_opacity = annotationFillOpacity = wrapped_property('annotationFillOpacity', optional(float, 0))
+    annotation_color_mode = annotationColorMode = wrapped_property('annotationColorMode', optional(str))
 
 
 @export
